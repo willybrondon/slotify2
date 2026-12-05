@@ -576,6 +576,7 @@ const translations = {
         'newsletter.kicker': 'Newsletter',
         'newsletter.title': 'Skedisy Club',
         'newsletter.subtitle': 'Join the club for beauty tips and more!',
+        'newsletter.cta': 'Join the club',
         
         // Pro page
         'pro.heroEyebrow': 'For professionals',
@@ -1785,6 +1786,7 @@ const translations = {
         'newsletter.kicker': 'Newsletter',
         'newsletter.title': 'Skedisy Club',
         'newsletter.subtitle': 'Rejoins le club pour des astuces beauté et plus !',
+        'newsletter.cta': 'Rejoindre le club',
 
         // Pro page
         'pro.heroEyebrow': 'Espace professionnel',

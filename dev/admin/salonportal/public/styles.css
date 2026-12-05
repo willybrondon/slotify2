@@ -4585,22 +4585,12 @@ html {
 }
 
 .sq-newsletter-form {
-    min-height: 120px;
+    display: flex;
+    justify-content: flex-end;
 }
 
-.sq-newsletter .ml-form-embedHeader {
-    display: none;
-}
-
-.sq-newsletter .ml-embedded,
-.sq-newsletter .ml-form-embedContainer,
-.sq-newsletter .ml-form-embedWrapper {
-    max-width: 100%;
-}
-
-.sq-newsletter-fallback a {
-    color: #c45c26;
-    font-weight: 600;
+.sq-newsletter-form .sq-btn {
+    white-space: nowrap;
 }
 
 @media (max-width: 768px) {
