@@ -4552,6 +4552,64 @@ html {
     background: #e8e8e8;
 }
 
+.sq-newsletter {
+    background: #f7f3ee;
+    padding: 3.25rem 0;
+    border-top: 1px solid rgba(17, 17, 17, 0.08);
+}
+
+.sq-newsletter-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 420px);
+    gap: 2rem 3rem;
+    align-items: center;
+}
+
+.sq-newsletter-copy .sq-kicker {
+    color: var(--sk-terracotta, #c45c26);
+    margin-bottom: 0.5rem;
+}
+
+.sq-newsletter-copy h2 {
+    margin: 0 0 0.5rem;
+    color: #111;
+    font-size: clamp(1.6rem, 3vw, 2.1rem);
+    letter-spacing: -0.03em;
+}
+
+.sq-newsletter-copy p:not(.sq-kicker) {
+    margin: 0;
+    color: rgba(17, 17, 17, 0.72);
+    font-size: 1.05rem;
+    line-height: 1.5;
+}
+
+.sq-newsletter-form {
+    min-height: 120px;
+}
+
+.sq-newsletter .ml-form-embedHeader {
+    display: none;
+}
+
+.sq-newsletter .ml-embedded,
+.sq-newsletter .ml-form-embedContainer,
+.sq-newsletter .ml-form-embedWrapper {
+    max-width: 100%;
+}
+
+.sq-newsletter-fallback a {
+    color: #c45c26;
+    font-weight: 600;
+}
+
+@media (max-width: 768px) {
+    .sq-newsletter-inner {
+        grid-template-columns: 1fr;
+        gap: 1.25rem;
+    }
+}
+
 .sq-footer {
     background: #111;
     border-top: 2px solid rgba(255, 255, 255, 0.28);

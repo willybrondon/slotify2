@@ -1151,7 +1151,8 @@ exports.serveSalonWebPage = async (req, res) => {
       .filter((pack) => Array.isArray(pack.serviceIds) && pack.serviceIds.length > 0)
       .slice(0, 12);
     const showBeautyPacksTab = beautyPacks.length > 0;
-    const bookPackLabel = copy.bookPack || copy.bookNow || "Réserver";
+    const bookPackLabel =
+      copy.serviceTapToSelect || copy.bookPack || copy.bookNow || "Sélectionner";
     let beautyPacksHtml = "";
     if (showBeautyPacksTab) {
       beautyPacksHtml = `<div class="section sq-salon-beauty-packs" id="salonBeautyPacks">
@@ -1185,7 +1186,7 @@ exports.serveSalonWebPage = async (req, res) => {
                 ? included.join(" · ")
                 : pack.description || "";
               const packId = esc(pack.id || "");
-              return `<button type="button" class="sq-service-card sq-service-card--pack" role="listitem" data-pack-id="${packId}" data-pack-book aria-label="${esc(
+              return `<button type="button" class="sq-service-card sq-service-card--pack" role="listitem" data-pack-id="${packId}" data-pack-book aria-pressed="false" aria-label="${esc(
                 bookPackLabel
               )} — ${esc(pack.name || "Pack beauté")}">
                 <span class="sq-service-card__name">${esc(pack.name || "Pack beauté")}</span>

@@ -6455,7 +6455,8 @@ body.sq-account-page {
     box-shadow: 0 4px 14px rgba(28, 43, 32, 0.08);
     transform: translateY(-1px);
 }
-.sk-public-page .sq-service-card--pack.is-active {
+.sk-public-page .sq-service-card--pack.is-active,
+.sk-public-page .sq-service-card--pack.sq-service-card--selected {
     border-color: var(--sk-primary, #c45c26);
     background: rgba(196, 92, 38, 0.04);
 }
@@ -6470,6 +6471,9 @@ body.sq-account-page {
     margin-top: 10px;
     font-size: 0.82rem;
     font-weight: 700;
+    color: var(--sk-primary, #c45c26);
+}
+.sk-public-page .sq-service-card--pack .sq-service-card__state--selected {
     color: var(--sk-primary, #c45c26);
 }
 .sk-public-page .sq-booking-pack-banner {

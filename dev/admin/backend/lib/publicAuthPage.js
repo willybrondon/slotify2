@@ -84,9 +84,13 @@ function renderAuthPage(req, res, mode) {
                 <label class="sq-auth-field">${copy.emailLabel}
                     <input type="email" id="authEmail" name="email" autocomplete="email" required>
                 </label>
-                <label class="sq-auth-field">${copy.phoneLabel}
-                    <input type="tel" id="authMobile" name="mobile" autocomplete="tel" ${isLogin ? "" : "required"}>
-                </label>
+                ${
+                  isLogin
+                    ? ""
+                    : `<label class="sq-auth-field">${copy.phoneLabel}
+                    <input type="tel" id="authMobile" name="mobile" autocomplete="tel" required>
+                </label>`
+                }
                 <label class="sq-auth-field">${copy.authPassword}
                     <input type="password" id="authPassword" name="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="6">
                 </label>

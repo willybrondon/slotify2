@@ -21,8 +21,8 @@ const COPY = {
     services: "Prestations",
     beautyPacks: "Pack beauté",
     beautyPacksLead:
-      "Choisissez un pack : les prestations incluses sont sélectionnées automatiquement pour la réservation.",
-    bookPack: "Réserver le pack",
+      "Choisissez un pack : les prestations incluses sont sélectionnées automatiquement. Touchez à nouveau pour désélectionner.",
+    bookPack: "Sélectionner le pack",
     beautyPackSelected: "Pack sélectionné",
     beautyPackEmpty: "Ce pack n'a plus de prestations disponibles.",
     products: "Produits",
@@ -457,8 +457,8 @@ const COPY = {
     services: "Services",
     beautyPacks: "Beauty packs",
     beautyPacksLead:
-      "Pick a pack: included services are selected automatically for booking.",
-    bookPack: "Book pack",
+      "Pick a pack: included services are selected automatically. Tap again to deselect.",
+    bookPack: "Select pack",
     beautyPackSelected: "Pack selected",
     beautyPackEmpty: "This pack has no available services left.",
     products: "Products",

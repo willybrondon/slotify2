@@ -740,17 +740,59 @@
     return out;
   }
 
+  function packActionLabel(selected) {
+    return selected
+      ? t("serviceTapToDeselect") || "Désélectionner"
+      : t("serviceTapToSelect") || t("bookPack") || "Sélectionner";
+  }
+
   function syncPackCardsUi() {
     const activeId = state.activePack?.id ? String(state.activePack.id) : "";
     document.querySelectorAll("[data-pack-id]").forEach((el) => {
       const id = el.getAttribute("data-pack-id") || "";
-      el.classList.toggle("is-active", Boolean(activeId) && id === activeId);
+      const selected = Boolean(activeId) && id === activeId;
+      el.classList.toggle("is-active", selected);
+      el.classList.toggle("sq-service-card--selected", selected);
+      el.setAttribute("aria-pressed", selected ? "true" : "false");
+      let check = el.querySelector(".sq-service-card__check");
+      if (selected && !check) {
+        el.insertAdjacentHTML(
+          "afterbegin",
+          `<span class="sq-service-card__check" aria-hidden="true"><i class="fas fa-check-circle"></i></span>`
+        );
+      } else if (!selected && check) {
+        check.remove();
+      }
+      const stateEl = el.querySelector(".sq-service-card__state");
+      if (stateEl) {
+        stateEl.textContent = packActionLabel(selected);
+        stateEl.classList.toggle("sq-service-card__state--selected", selected);
+      }
     });
   }
 
   function clearActivePack() {
     state.activePack = null;
     syncPackCardsUi();
+  }
+
+  function clearBeautyPackSelection() {
+    if (state.activePack?.serviceIds?.length) {
+      const packIds = new Set(
+        state.activePack.serviceIds.map((id) => normalizeServiceId(id))
+      );
+      state.selectedServiceIds = state.selectedServiceIds.filter(
+        (id) => !packIds.has(normalizeServiceId(id))
+      );
+    }
+    const afroSid = normalizeServiceId(state.afroConfigServiceId);
+    if (afroSid && !state.selectedServiceIds.map(normalizeServiceId).includes(afroSid)) {
+      state.afroConfigServiceId = state.selectedServiceIds[0] || null;
+    }
+    clearActivePack();
+    applyPageDraftsToBookingState();
+    renderServicesGrid();
+    handleSalonPageServiceSelection();
   }
 
   /**
@@ -778,7 +820,7 @@
     applyPageDraftsToBookingState();
     syncPackCardsUi();
     renderServicesGrid();
-    renderSalonPageSelectionUI();
+    handleSalonPageServiceSelection();
 
     if (opts.scroll !== false) {
       const host =
@@ -788,6 +830,16 @@
       host?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
     return { ok: true, pack: state.activePack, serviceIds };
+  }
+
+  /** Clic pack = sélectionner ; reclic = désélectionner (comme les prestations). */
+  function toggleBeautyPack(packId, opts = {}) {
+    const currentId = state.activePack?.id ? String(state.activePack.id) : "";
+    if (currentId && currentId === String(packId)) {
+      clearBeautyPackSelection();
+      return { ok: true, toggledOff: true, serviceIds: [] };
+    }
+    return applyBeautyPack(packId, opts);
   }
 
   /** Sélection multiple comme l'app : clic = ajouter/retirer une prestation. */
@@ -3738,21 +3790,18 @@
     renderStepServices();
   });
 
-  // Pack beauté → pré-sélection des prestations existantes + ouverture tunnel
+  // Pack beauté → sélection / désélection des prestations incluses (comme les cartes presta)
   document.getElementById("salonBeautyPacksList")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-pack-id]");
     if (!btn) return;
     e.preventDefault();
     const packId = btn.getAttribute("data-pack-id");
-    const result = applyBeautyPack(packId);
-    if (!result.ok) {
+    const result = toggleBeautyPack(packId);
+    if (!result.ok && !result.toggledOff) {
       window.alert(
         t("beautyPackEmpty") || "Ce pack n'a plus de prestations disponibles."
       );
-      return;
     }
-    // Enchaîner comme une sélection multi-prestations déjà prête
-    openBookingForSelection();
   });
 
   // Aside « Réserver » → always same prestation boxes as the page (expand arrow, +/check)

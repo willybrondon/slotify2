@@ -573,6 +573,9 @@ const translations = {
         'footer.clientTagline': 'Book Afro hair salons in Île-de-France — for everyone.',
         'footer.whatsapp': 'WhatsApp',
         'footer.followUs': 'Follow us',
+        'newsletter.kicker': 'Newsletter',
+        'newsletter.title': 'Skedisy Club',
+        'newsletter.subtitle': 'Join the club for beauty tips and more!',
         
         // Pro page
         'pro.heroEyebrow': 'For professionals',
@@ -1779,6 +1782,9 @@ const translations = {
         'footer.clientTagline': 'Réserve dans les salons coiffure afro en Île-de-France — pour toutes.',
         'footer.whatsapp': 'WhatsApp',
         'footer.followUs': 'Suivez-nous',
+        'newsletter.kicker': 'Newsletter',
+        'newsletter.title': 'Skedisy Club',
+        'newsletter.subtitle': 'Rejoins le club pour des astuces beauté et plus !',
 
         // Pro page
         'pro.heroEyebrow': 'Espace professionnel',
