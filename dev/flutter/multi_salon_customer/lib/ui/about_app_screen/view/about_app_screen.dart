@@ -251,7 +251,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                       log("PRIVACY_POLICY_URL link  :: ${splashController.settingCategory?.setting?.privacyPolicyLink ?? ""}");
                       Utils.launchURL(splashController
                               .settingCategory?.setting?.privacyPolicyLink ??
-                          "https://skedisy.com/privacy-policy");
+                          "https://skedisy.com/privacy/");
                     },
                   ),
                   CustomMenu(
@@ -265,7 +265,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                       log("TC link  :: ${splashController.settingCategory?.setting?.tnc ?? ""}");
                       Utils.launchURL(
                           splashController.settingCategory?.setting?.tnc ??
-                              "https://skedisy.com/terms-conditions");
+                              "https://skedisy.com/terms/");
                     },
                   ),
                 ],

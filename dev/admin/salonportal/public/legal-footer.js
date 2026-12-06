@@ -37,12 +37,13 @@ function mountLegalFooter() {
         '<div class="footer-section">' +
         '<h4 data-translate="footer.legal">Mentions</h4>' +
         "<ul>" +
+        '<li><a href="/mentions-legales/" data-translate="footer.legalNotice">Mentions légales</a></li>' +
         '<li><a href="/terms/" data-translate="footer.terms">CGU</a></li>' +
         '<li><a href="/privacy/" data-translate="footer.privacy">Confidentialité</a></li>' +
         '<li><a href="/cookies/" data-translate="footer.cookies">Cookies</a></li>' +
         "</ul></div></div>" +
         '<div class="footer-bottom">' +
-        '<p data-translate="footer.rights">&copy; 2024 Skedisy. All rights reserved.</p>' +
+        '<p data-translate="footer.rights">&copy; 2026 Skedisy SAS — 133 740 860 R.C.S. Paris</p>' +
         "</div></div></footer>";
 
     if (typeof translatePage === "function") {

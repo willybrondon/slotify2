@@ -58,6 +58,7 @@ const COPY = {
     footerHome: "Accueil",
     footerPro: "Espace pro",
     footerLegal: "Mentions",
+    footerLegalNotice: "Mentions légales",
     footerTerms: "CGU",
     footerPrivacy: "Confidentialité",
     footerCookies: "Cookies",
@@ -494,6 +495,7 @@ const COPY = {
     footerHome: "Home",
     footerPro: "For professionals",
     footerLegal: "Legal",
+    footerLegalNotice: "Legal notice",
     footerTerms: "Terms",
     footerPrivacy: "Privacy",
     footerCookies: "Cookies",
@@ -984,6 +986,7 @@ function skedisyFooterHtml(baseURL, copy) {
                 <div class="footer-section">
                     <h4>${copy.footerLegal}</h4>
                     <ul>
+                        <li><a href="${baseURL}/mentions-legales/">${copy.footerLegalNotice}</a></li>
                         <li><a href="${baseURL}/terms/">${copy.footerTerms}</a></li>
                         <li><a href="${baseURL}/privacy/">${copy.footerPrivacy}</a></li>
                         <li><a href="${baseURL}/cookies/">${copy.footerCookies}</a></li>
@@ -991,7 +994,7 @@ function skedisyFooterHtml(baseURL, copy) {
                 </div>
             </div>
             <div class="footer-bottom">
-                <p>&copy; ${new Date().getFullYear()} Skedisy. All rights reserved.</p>
+                <p>&copy; ${new Date().getFullYear()} Skedisy SAS — 133 740 860 R.C.S. Paris</p>
             </div>
         </div>
     </footer>`;

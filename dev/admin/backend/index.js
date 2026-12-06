@@ -284,13 +284,21 @@ const serveSalonportalLegalPage = (indexRelPath, flatRelPath) => (req, res) => {
 const serveTermsPage = serveSalonportalLegalPage("terms/index.html", "terms.html");
 const servePrivacyPage = serveSalonportalLegalPage("privacy/index.html", "privacy.html");
 const serveCookiesPage = serveSalonportalLegalPage("cookies/index.html", "cookies.html");
+const serveLegalNoticePage = serveSalonportalLegalPage(
+  "mentions-legales/index.html",
+  "mentions-legales.html"
+);
 
 app.get("/terms.html", (req, res) => res.redirect(301, "https://skedisy.com/terms/"));
 app.get("/privacy.html", (req, res) => res.redirect(301, "https://skedisy.com/privacy/"));
 app.get("/cookies.html", (req, res) => res.redirect(301, "https://skedisy.com/cookies/"));
+app.get("/mentions-legales.html", (req, res) =>
+  res.redirect(301, "https://skedisy.com/mentions-legales/")
+);
 app.get(["/terms", "/terms/"], serveTermsPage);
 app.get(["/privacy", "/privacy/"], servePrivacyPage);
 app.get(["/cookies", "/cookies/"], serveCookiesPage);
+app.get(["/mentions-legales", "/mentions-legales/"], serveLegalNoticePage);
 // Serve documentation.html directly (no redirect) - was working before
 app.get("/documentation.html", (req, res) => {
   const filePath = path.join(salonportalPath, "documentation.html");
