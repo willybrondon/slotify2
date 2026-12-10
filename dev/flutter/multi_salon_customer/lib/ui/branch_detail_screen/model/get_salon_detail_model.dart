@@ -330,7 +330,8 @@ class Salon {
     }
 
     PaymentOptions? paymentOptions;
-    final payMap = _asMap(json["paymentOptions"]);
+    final payMap =
+        _asMap(json["paymentOptions"]) ?? _asMap(json["paymentMethods"]);
     if (payMap != null) {
       try {
         paymentOptions = PaymentOptions.fromJson(payMap);
@@ -413,11 +414,11 @@ class PaymentOptions {
   });
 
   factory PaymentOptions.fromJson(Map<String, dynamic> json) => PaymentOptions(
-        acceptCash: json["acceptCash"],
-        acceptStripe: json["acceptStripe"],
-        stripePreference: json["stripePreference"],
-        stripeConnectReady: json["stripeConnectReady"],
-        salonName: json["salonName"],
+        acceptCash: _asBool(json["acceptCash"]),
+        acceptStripe: _asBool(json["acceptStripe"]),
+        stripePreference: _asBool(json["stripePreference"]),
+        stripeConnectReady: _asBool(json["stripeConnectReady"]),
+        salonName: _asString(json["salonName"]),
       );
 
   Map<String, dynamic> toJson() => {

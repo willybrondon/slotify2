@@ -86,9 +86,10 @@ class BookingScreenController extends GetxController {
   bool salonAcceptsCash() {
     final globalCash =
         splashController.settingCategory?.setting?.cashAfterService != false;
-    final salonCash =
-        getSalonDetailCategory?.salon?.paymentOptions?.acceptCash != false;
-    return globalCash && salonCash;
+    if (!globalCash) return false;
+    final opts = getSalonDetailCategory?.salon?.paymentOptions;
+    if (opts == null) return true;
+    return opts.acceptCash == true;
   }
 
   bool isWalletPayEnabled() {
@@ -207,6 +208,10 @@ class BookingScreenController extends GetxController {
     await onGetExpertServiceBasedSalonApiCall(
         serviceId: serviceId.join(","), salonId: salonId.toString());
 
+    if (salonId != null && salonId.toString().isNotEmpty) {
+      await fetchSalonDetails();
+    }
+
     // Check if expert is pre-selected (coming from Top Experts)
     expertDetail = Constant.storage.read("expertDetail");
     if (expertDetail != null) {
@@ -214,8 +219,6 @@ class BookingScreenController extends GetxController {
       currentStep = 0;
       stepCount = 0;
       onExpertSelect();
-      // Fetch salon details to get real address
-      await fetchSalonDetails();
 
       // Get salon name from home screen controller expert data
       await homeScreenController.onGetExpertApiCall(expertId: expertDetail!);
@@ -372,7 +375,7 @@ class BookingScreenController extends GetxController {
     update([Constant.idCurrentStep, Constant.idConfirm]);
   }
 
-  onConfirmButton(BuildContext context) {
+  Future<void> onConfirmButton(BuildContext context) async {
     final constant = Constant();
     final isLastStep = currentStep == constant.stepper().length - 1;
     if (isLastStep) {
@@ -490,9 +493,9 @@ class BookingScreenController extends GetxController {
 
       final paymentStepIndex = Constant().stepper().length - 1;
       if (currentStep == paymentStepIndex) {
-        splashController.refreshSettings().then((_) {
-          syncPaymentMethodsAfterSettingsRefresh();
-        });
+        await fetchSalonDetails();
+        await splashController.refreshSettings();
+        syncPaymentMethodsAfterSettingsRefresh();
       }
 
       // For Top Experts: Handle the new step flow
@@ -717,7 +720,7 @@ class BookingScreenController extends GetxController {
           log("Real Salon Address :: $salonAddress");
         }
 
-        update([Constant.idProgressView, Constant.idConfirm]);
+        update([Constant.idProgressView, Constant.idConfirm, Constant.idStep3]);
         setDefaultPaymentMethod();
       }
     } catch (e) {
