@@ -22,7 +22,10 @@ exports.handleConnectWebhook = async (req, res) => {
   }
 
   try {
-    if (event.type === "account.updated") {
+    if (
+      event.type === "account.updated" ||
+      event.type === "v2.core.account.updated"
+    ) {
       const account = event.data.object;
       const salon = await Salon.findOne({ "stripeConnect.accountId": account.id });
       if (salon) {

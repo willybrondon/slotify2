@@ -1,12 +1,134 @@
+const https = require("https");
 const stripe = require("stripe");
 const Salon = require("../models/salon.model");
 
+/** New Connect platforms (API 2026-11-18.endive+) require Accounts v2. */
+const STRIPE_V2_VERSION = "2026-11-18.endive";
+
+function getSecretKey() {
+  return (
+    global.settingJSON?.stripeSecretKey ||
+    process.env.STRIPE_SECRET_KEY ||
+    ""
+  ).trim();
+}
+
 function getPlatformStripe() {
-  const secretKey = (global.settingJSON?.stripeSecretKey || process.env.STRIPE_SECRET_KEY || "").trim();
+  const secretKey = getSecretKey();
   if (!secretKey) {
     throw new Error("Stripe platform is not configured.");
   }
   return stripe(secretKey);
+}
+
+function stripeV2Request(method, path, body) {
+  const secretKey = getSecretKey();
+  if (!secretKey) {
+    return Promise.reject(new Error("Stripe platform is not configured."));
+  }
+  const payload = body ? JSON.stringify(body) : "";
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "api.stripe.com",
+        path,
+        method,
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          "Stripe-Version": STRIPE_V2_VERSION,
+          Accept: "application/json",
+          ...(payload
+            ? {
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(payload),
+              }
+            : {}),
+        },
+      },
+      (res) => {
+        let raw = "";
+        res.on("data", (chunk) => {
+          raw += chunk;
+        });
+        res.on("end", () => {
+          let parsed = {};
+          try {
+            parsed = raw ? JSON.parse(raw) : {};
+          } catch (err) {
+            parsed = { message: raw };
+          }
+          if (res.statusCode >= 400) {
+            const msg =
+              parsed?.error?.message ||
+              parsed?.message ||
+              `Stripe v2 ${method} ${path} failed (${res.statusCode})`;
+            const error = new Error(msg);
+            error.statusCode = res.statusCode;
+            error.code = parsed?.error?.code || parsed?.code;
+            error.body = parsed;
+            return reject(error);
+          }
+          resolve(parsed);
+        });
+      }
+    );
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+function capabilityActive(status) {
+  const s = String(status || "").toLowerCase();
+  return s === "active" || s === "enabled";
+}
+
+function mapConnectStatus(account) {
+  if (!account) {
+    return {
+      onboardingComplete: false,
+      chargesEnabled: false,
+      payoutsEnabled: false,
+      detailsSubmitted: false,
+    };
+  }
+  if (typeof account.charges_enabled === "boolean") {
+    return {
+      onboardingComplete: account.details_submitted === true,
+      chargesEnabled: account.charges_enabled === true,
+      payoutsEnabled: account.payouts_enabled === true,
+      detailsSubmitted: account.details_submitted === true,
+    };
+  }
+  const cardStatus =
+    account.configuration?.merchant?.capabilities?.card_payments?.status;
+  const transferStatus =
+    account.configuration?.recipient?.capabilities?.stripe_balance
+      ?.stripe_transfers?.status;
+  const currentlyDue = Array.isArray(account.requirements?.currently_due)
+    ? account.requirements.currently_due
+    : [];
+  const pastDue = Array.isArray(account.requirements?.past_due)
+    ? account.requirements.past_due
+    : [];
+  const detailsSubmitted = currentlyDue.length === 0 && pastDue.length === 0;
+  const chargesEnabled = capabilityActive(cardStatus);
+  return {
+    chargesEnabled,
+    payoutsEnabled: capabilityActive(transferStatus),
+    detailsSubmitted: detailsSubmitted || chargesEnabled,
+    onboardingComplete: detailsSubmitted || chargesEnabled,
+  };
+}
+
+function isMissingAccountError(err) {
+  const msg = String(err?.message || err?.code || "").toLowerCase();
+  return (
+    err?.statusCode === 404 ||
+    err?.code === "resource_missing" ||
+    msg.includes("no such account") ||
+    msg.includes("not found")
+  );
 }
 
 function getCurrency() {
@@ -61,16 +183,28 @@ function salonPaymentOptions(salon) {
   };
 }
 
+async function retrieveConnectAccount(accountId) {
+  const id = encodeURIComponent(accountId);
+  const qs =
+    "include[0]=configuration.merchant&include[1]=configuration.recipient&include[2]=requirements&include[3]=identity";
+  try {
+    return await stripeV2Request("GET", `/v2/core/accounts/${id}?${qs}`);
+  } catch (v2Err) {
+    const stripeClient = getPlatformStripe();
+    try {
+      return await stripeClient.accounts.retrieve(accountId);
+    } catch (v1Err) {
+      throw v2Err;
+    }
+  }
+}
+
 async function syncConnectAccountStatus(salon) {
   if (!salon?.stripeConnect?.accountId) return salon;
-  const stripeClient = getPlatformStripe();
-  const account = await stripeClient.accounts.retrieve(salon.stripeConnect.accountId);
+  const account = await retrieveConnectAccount(salon.stripeConnect.accountId);
   salon.stripeConnect = {
     ...salon.stripeConnect,
-    onboardingComplete: account.details_submitted === true,
-    chargesEnabled: account.charges_enabled === true,
-    payoutsEnabled: account.payouts_enabled === true,
-    detailsSubmitted: account.details_submitted === true,
+    ...mapConnectStatus(account),
   };
   await salon.save();
   return salon;
@@ -109,28 +243,78 @@ function resolveStripeCountry(salon) {
   return map[key] || "FR";
 }
 
-async function ensureConnectAccount(salon) {
-  const stripeClient = getPlatformStripe();
-  if (salon.stripeConnect?.accountId) {
-    return syncConnectAccountStatus(salon);
+async function createExpressAccountV2(salon, country) {
+  const email = String(salon.email || "").trim();
+  if (!email || !email.includes("@")) {
+    throw new Error("L'e-mail du salon est requis pour configurer Stripe.");
   }
-
-  const country = resolveStripeCountry(salon);
-
-  const account = await stripeClient.accounts.create({
-    type: "express",
-    country,
-    email: salon.email,
-    business_type: "individual",
-    capabilities: {
-      card_payments: { requested: true },
-      transfers: { requested: true },
+  return stripeV2Request("POST", "/v2/core/accounts", {
+    contact_email: email,
+    display_name: salon.name || "Salon Skedisy",
+    identity: { country },
+    dashboard: "express",
+    defaults: {
+      responsibilities: {
+        fees_collector: "application",
+        losses_collector: "application",
+      },
+    },
+    configuration: {
+      merchant: {
+        capabilities: {
+          card_payments: { requested: true },
+        },
+      },
+      recipient: {
+        capabilities: {
+          stripe_balance: {
+            stripe_transfers: { requested: true },
+          },
+        },
+      },
     },
     metadata: {
       salonId: salon._id.toString(),
       salonName: salon.name || "",
     },
   });
+}
+
+async function ensureConnectAccount(salon) {
+  if (salon.stripeConnect?.accountId) {
+    try {
+      return await syncConnectAccountStatus(salon);
+    } catch (err) {
+      if (!isMissingAccountError(err)) throw err;
+      salon.stripeConnect.accountId = "";
+    }
+  }
+
+  const country = resolveStripeCountry(salon);
+  let account;
+  try {
+    account = await createExpressAccountV2(salon, country);
+  } catch (v2Err) {
+    try {
+      const stripeClient = getPlatformStripe();
+      account = await stripeClient.accounts.create({
+        type: "express",
+        country,
+        email: salon.email,
+        business_type: "individual",
+        capabilities: {
+          card_payments: { requested: true },
+          transfers: { requested: true },
+        },
+        metadata: {
+          salonId: salon._id.toString(),
+          salonName: salon.name || "",
+        },
+      });
+    } catch (v1Err) {
+      throw v2Err;
+    }
+  }
 
   salon.stripeConnect = {
     accountId: account.id,
@@ -144,15 +328,36 @@ async function ensureConnectAccount(salon) {
 }
 
 async function createConnectAccountLink(salon, { refreshUrl, returnUrl }) {
-  const stripeClient = getPlatformStripe();
   await ensureConnectAccount(salon);
-  const link = await stripeClient.accountLinks.create({
-    account: salon.stripeConnect.accountId,
-    refresh_url: refreshUrl,
-    return_url: returnUrl,
-    type: "account_onboarding",
-  });
-  return link.url;
+  const accountId = salon.stripeConnect.accountId;
+  try {
+    const link = await stripeV2Request("POST", "/v2/core/account_links", {
+      account: accountId,
+      use_case: {
+        type: "account_onboarding",
+        account_onboarding: {
+          collection_options: { fields: "eventually_due" },
+          return_url: returnUrl,
+          refresh_url: refreshUrl,
+        },
+      },
+    });
+    if (link?.url) return link.url;
+  } catch (v2Err) {
+    try {
+      const stripeClient = getPlatformStripe();
+      const link = await stripeClient.accountLinks.create({
+        account: accountId,
+        refresh_url: refreshUrl,
+        return_url: returnUrl,
+        type: "account_onboarding",
+      });
+      return link.url;
+    } catch (v1Err) {
+      throw v2Err;
+    }
+  }
+  throw new Error("Stripe n'a pas renvoyé de lien d'onboarding.");
 }
 
 async function createBookingPaymentIntent({ salon, amount, withoutTax, metadata = {} }) {
