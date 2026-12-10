@@ -39,6 +39,29 @@ function pickPriceId(plan, interval) {
   return String(plan.stripePriceIdMonthly || "").trim();
 }
 
+function isMissingStripeResourceError(err) {
+  const code = String(err?.code || "").toLowerCase();
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    code === "resource_missing" ||
+    msg.includes("no such price") ||
+    msg.includes("no such product") ||
+    msg.includes("no such customer")
+  );
+}
+
+async function priceExistsOnCurrentStripe(stripe, priceId) {
+  const id = String(priceId || "").trim();
+  if (!id) return false;
+  try {
+    const price = await stripe.prices.retrieve(id);
+    return Boolean(price && price.id && price.active !== false);
+  } catch (err) {
+    if (isMissingStripeResourceError(err)) return false;
+    throw err;
+  }
+}
+
 function planAmountForInterval(plan, interval) {
   if (interval === "year") return Number(plan.priceYearly) || 0;
   return Number(plan.priceMonthly) || 0;
@@ -46,19 +69,21 @@ function planAmountForInterval(plan, interval) {
 
 /**
  * Ensure a Stripe Price exists for the plan/interval (create + persist if missing).
- * Allows salons to pay without waiting for admin to paste Price IDs.
+ * Recreates IDs that belong to another Stripe account after a platform key change.
  */
 async function ensureStripePrice(plan, interval) {
   const billingInterval = interval === "year" ? "year" : "month";
+  const stripe = await getStripeClient();
   const existing = pickPriceId(plan, billingInterval);
-  if (existing) return existing;
+  if (existing && (await priceExistsOnCurrentStripe(stripe, existing))) {
+    return existing;
+  }
 
   const amount = planAmountForInterval(plan, billingInterval);
   if (!(amount > 0)) {
     throw new Error("Montant du plan invalide pour ce cycle de facturation.");
   }
 
-  const stripe = await getStripeClient();
   const currency = String(plan.currency || "EUR").toLowerCase();
 
   const product = await stripe.products.create({
@@ -99,17 +124,19 @@ async function ensureStripePriceForPack(plan, pack) {
   }
   const byPack =
     plan.stripePriceIdsByPack && typeof plan.stripePriceIdsByPack === "object"
-      ? plan.stripePriceIdsByPack
+      ? { ...plan.stripePriceIdsByPack }
       : {};
   const existing = String(byPack[pack.packId] || "").trim();
-  if (existing) return existing;
+  const stripe = await getStripeClient();
+  if (existing && (await priceExistsOnCurrentStripe(stripe, existing))) {
+    return existing;
+  }
 
   const amount = Number(pack.price) || 0;
   if (!(amount > 0)) {
     throw new Error("Montant du pack invalide");
   }
 
-  const stripe = await getStripeClient();
   const currency = String(plan.currency || "EUR").toLowerCase();
   const months = Math.max(1, Number(pack.months) || 1);
 
@@ -135,7 +162,8 @@ async function ensureStripePriceForPack(plan, pack) {
     },
   });
 
-  plan.stripePriceIdsByPack = { ...byPack, [pack.packId]: price.id };
+  byPack[pack.packId] = price.id;
+  plan.stripePriceIdsByPack = byPack;
   plan.markModified("stripePriceIdsByPack");
   await plan.save();
   return price.id;
@@ -149,7 +177,8 @@ async function ensureStripeCustomer(salon, stripe) {
   if (customerId) {
     try {
       await stripe.customers.retrieve(customerId);
-    } catch (_) {
+    } catch (err) {
+      if (!isMissingStripeResourceError(err)) throw err;
       customerId = "";
     }
   }
@@ -223,7 +252,7 @@ async function createSubscriptionCheckout(salon, { planId, interval, packId }) {
     subscriptionData.trial_period_days = trialDays;
   }
 
-  const session = await stripe.checkout.sessions.create({
+  const sessionParams = {
     mode: "subscription",
     customer: customerId,
     client_reference_id: String(salon._id),
@@ -241,7 +270,35 @@ async function createSubscriptionCheckout(salon, { planId, interval, packId }) {
       partneroPartnerKey: partnerKey || "",
     },
     subscription_data: subscriptionData,
-  });
+  };
+
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create(sessionParams);
+  } catch (err) {
+    if (!isMissingStripeResourceError(err)) throw err;
+    if (pack) {
+      const byPack =
+        plan.stripePriceIdsByPack && typeof plan.stripePriceIdsByPack === "object"
+          ? { ...plan.stripePriceIdsByPack }
+          : {};
+      delete byPack[pack.packId];
+      plan.stripePriceIdsByPack = byPack;
+      plan.markModified("stripePriceIdsByPack");
+      await plan.save();
+      sessionParams.line_items = [
+        { price: await ensureStripePriceForPack(plan, pack), quantity: 1 },
+      ];
+    } else {
+      if (billingInterval === "year") plan.stripePriceIdYearly = "";
+      else plan.stripePriceIdMonthly = "";
+      await plan.save();
+      sessionParams.line_items = [
+        { price: await ensureStripePrice(plan, billingInterval), quantity: 1 },
+      ];
+    }
+    session = await stripe.checkout.sessions.create(sessionParams);
+  }
 
   return {
     checkoutUrl: session.url,
@@ -307,7 +364,21 @@ async function chooseOrChangePlan(salon, { planId, interval, packId }) {
       ? await ensureStripePriceForPack(plan, pack)
       : await ensureStripePrice(plan, billingInterval);
     const stripe = await getStripeClient();
-    const subscription = await stripe.subscriptions.retrieve(existingSubId);
+    let subscription;
+    try {
+      subscription = await stripe.subscriptions.retrieve(existingSubId);
+    } catch (err) {
+      if (!isMissingStripeResourceError(err)) throw err;
+      salon.subscription.stripeSubscriptionId = "";
+      salon.subscription.stripeCustomerId = "";
+      salon.markModified("subscription");
+      await salon.save();
+      return createSubscriptionCheckout(salon, {
+        planId: plan.planId,
+        interval: billingInterval,
+        packId: pack?.packId,
+      });
+    }
     const itemId = subscription.items?.data?.[0]?.id;
     if (!itemId) {
       return createSubscriptionCheckout(salon, {
@@ -572,7 +643,24 @@ async function createOnboardingCheckout({ packId, email }) {
   if (emailNorm && emailNorm.includes("@")) {
     sessionParams.customer_email = emailNorm;
   }
-  const session = await stripe.checkout.sessions.create(sessionParams);
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create(sessionParams);
+  } catch (err) {
+    if (!isMissingStripeResourceError(err)) throw err;
+    const byPack =
+      plan.stripePriceIdsByPack && typeof plan.stripePriceIdsByPack === "object"
+        ? { ...plan.stripePriceIdsByPack }
+        : {};
+    delete byPack[pack.packId];
+    plan.stripePriceIdsByPack = byPack;
+    plan.markModified("stripePriceIdsByPack");
+    await plan.save();
+    sessionParams.line_items = [
+      { price: await ensureStripePriceForPack(plan, pack), quantity: 1 },
+    ];
+    session = await stripe.checkout.sessions.create(sessionParams);
+  }
   return {
     checkoutUrl: session.url,
     sessionId: session.id,

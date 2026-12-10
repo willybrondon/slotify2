@@ -13,6 +13,14 @@ function getSecretKey() {
   ).trim();
 }
 
+function getPublishableKey() {
+  return (
+    global.settingJSON?.stripePublishableKey ||
+    process.env.STRIPE_PUBLISHABLE_KEY ||
+    ""
+  ).trim();
+}
+
 function getPlatformStripe() {
   const secretKey = getSecretKey();
   if (!secretKey) {
@@ -21,9 +29,20 @@ function getPlatformStripe() {
   return stripe(secretKey);
 }
 
-function stripeV2Request(method, path, body) {
+/** Live mode requires pk_*; sandbox accepts sk_test_* or pk_test_*. */
+function accountTokenAuthKey() {
+  const publishableKey = getPublishableKey();
+  if (publishableKey) return publishableKey;
   const secretKey = getSecretKey();
-  if (!secretKey) {
+  if (secretKey.startsWith("sk_test_")) return secretKey;
+  throw new Error(
+    "La clé publique Stripe est requise pour Connect (plateforme France)."
+  );
+}
+
+function stripeV2Request(method, path, body, options = {}) {
+  const authKey = options.authKey || getSecretKey();
+  if (!authKey) {
     return Promise.reject(new Error("Stripe platform is not configured."));
   }
   const payload = body ? JSON.stringify(body) : "";
@@ -34,7 +53,7 @@ function stripeV2Request(method, path, body) {
         path,
         method,
         headers: {
-          Authorization: `Bearer ${secretKey}`,
+          Authorization: `Bearer ${authKey}`,
           "Stripe-Version": STRIPE_V2_VERSION,
           Accept: "application/json",
           ...(payload
@@ -128,6 +147,16 @@ function isMissingAccountError(err) {
     err?.code === "resource_missing" ||
     msg.includes("no such account") ||
     msg.includes("not found")
+  );
+}
+
+function isAccountTokenRequiredError(err) {
+  const code = String(err?.code || "").toLowerCase();
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    code === "account_token_required" ||
+    msg.includes("via account tokens") ||
+    msg.includes("account token")
   );
 }
 
@@ -248,10 +277,28 @@ async function createExpressAccountV2(salon, country) {
   if (!email || !email.includes("@")) {
     throw new Error("L'e-mail du salon est requis pour configurer Stripe.");
   }
+  const displayName = salon.name || "Salon Skedisy";
+  const countryCode = String(country || "FR").toLowerCase();
+
+  // FR platforms (PSD2): merchant identity fields must ride a v2 account token.
+  // identity.country is not tokenizable and stays on the create request.
+  const token = await stripeV2Request(
+    "POST",
+    "/v2/core/account_tokens",
+    {
+      contact_email: email,
+      display_name: displayName,
+      identity: { entity_type: "company" },
+    },
+    { authKey: accountTokenAuthKey() }
+  );
+  if (!token?.id) {
+    throw new Error("Stripe n'a pas renvoyé de jeton de compte.");
+  }
+
   return stripeV2Request("POST", "/v2/core/accounts", {
-    contact_email: email,
-    display_name: salon.name || "Salon Skedisy",
-    identity: { country },
+    account_token: token.id,
+    identity: { country: countryCode },
     dashboard: "express",
     defaults: {
       responsibilities: {
@@ -327,27 +374,44 @@ async function ensureConnectAccount(salon) {
   return salon;
 }
 
+async function createV2AccountOnboardingLink(accountId, { refreshUrl, returnUrl }) {
+  const link = await stripeV2Request("POST", "/v2/core/account_links", {
+    account: accountId,
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: {
+        configurations: ["merchant"],
+        collection_options: { fields: "eventually_due" },
+        return_url: returnUrl,
+        refresh_url: refreshUrl,
+      },
+    },
+  });
+  if (link?.url) return link.url;
+  throw new Error("Stripe n'a pas renvoyé de lien d'onboarding.");
+}
+
 async function createConnectAccountLink(salon, { refreshUrl, returnUrl }) {
   await ensureConnectAccount(salon);
-  const accountId = salon.stripeConnect.accountId;
   try {
-    const link = await stripeV2Request("POST", "/v2/core/account_links", {
-      account: accountId,
-      use_case: {
-        type: "account_onboarding",
-        account_onboarding: {
-          collection_options: { fields: "eventually_due" },
-          return_url: returnUrl,
-          refresh_url: refreshUrl,
-        },
-      },
+    return await createV2AccountOnboardingLink(salon.stripeConnect.accountId, {
+      refreshUrl,
+      returnUrl,
     });
-    if (link?.url) return link.url;
   } catch (v2Err) {
+    if (isAccountTokenRequiredError(v2Err) || isMissingAccountError(v2Err)) {
+      salon.stripeConnect.accountId = "";
+      await salon.save();
+      await ensureConnectAccount(salon);
+      return createV2AccountOnboardingLink(salon.stripeConnect.accountId, {
+        refreshUrl,
+        returnUrl,
+      });
+    }
     try {
       const stripeClient = getPlatformStripe();
       const link = await stripeClient.accountLinks.create({
-        account: accountId,
+        account: salon.stripeConnect.accountId,
         refresh_url: refreshUrl,
         return_url: returnUrl,
         type: "account_onboarding",
@@ -357,7 +421,6 @@ async function createConnectAccountLink(salon, { refreshUrl, returnUrl }) {
       throw v2Err;
     }
   }
-  throw new Error("Stripe n'a pas renvoyé de lien d'onboarding.");
 }
 
 async function createBookingPaymentIntent({ salon, amount, withoutTax, metadata = {} }) {

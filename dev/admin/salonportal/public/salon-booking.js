@@ -2060,6 +2060,8 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         amount: totals.total,
+        withoutTax: totals.sub || state.withoutTax,
+        salonId: cfg.salonId,
         userId,
         email: state.email,
       }),
@@ -2074,8 +2076,18 @@
       return false;
     }
     const pk = intentData.publishableKey || payCfg.stripePublishableKey;
-    if (!state.stripeInstance) {
-      state.stripeInstance = Stripe(pk);
+    const connectId = intentData.connectedAccountId || "";
+    if (
+      !state.stripeInstance ||
+      state.stripeAccountId !== connectId ||
+      state.stripePublishableKey !== pk
+    ) {
+      state.stripeInstance = Stripe(
+        pk,
+        connectId ? { stripeAccount: connectId } : undefined
+      );
+      state.stripeAccountId = connectId;
+      state.stripePublishableKey = pk;
     }
     destroyStripeElement();
     state.stripeElements = state.stripeInstance.elements({

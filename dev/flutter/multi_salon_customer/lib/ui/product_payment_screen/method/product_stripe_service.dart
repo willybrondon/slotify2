@@ -75,6 +75,8 @@ class ProductStripeService {
 
     final clientSecret = jsonResponse['clientSecret']?.toString() ?? '';
     final pk = jsonResponse['publishableKey']?.toString();
+    final connectedAccountId =
+        jsonResponse['connectedAccountId']?.toString() ?? '';
     final merchantName =
         jsonResponse['salonName']?.toString().trim().isNotEmpty == true
             ? jsonResponse['salonName'].toString()
@@ -82,8 +84,10 @@ class ProductStripeService {
 
     if (pk != null && pk.isNotEmpty) {
       Stripe.publishableKey = pk;
-      await Stripe.instance.applySettings();
     }
+    Stripe.stripeAccountId =
+        connectedAccountId.isEmpty ? null : connectedAccountId;
+    await Stripe.instance.applySettings();
 
     if (clientSecret.isEmpty) {
       Utils.showToast(context, 'Payment intent creation failed.');
@@ -94,6 +98,8 @@ class ProductStripeService {
       await Stripe.instance.initPaymentSheet(
         paymentSheetParameters: SetupPaymentSheetParameters(
           paymentIntentClientSecret: clientSecret,
+          stripeAccountId:
+              connectedAccountId.isEmpty ? null : connectedAccountId,
           appearance: PaymentSheetAppearance(
             colors: PaymentSheetAppearanceColors(
               primary: AppColors.primaryAppColor,

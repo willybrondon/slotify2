@@ -224,7 +224,10 @@ class StripeService {
       // Stripe may not support XAF directly - consider alternative payment methods for XAF
 
       String clientSecret;
+      String? connectedAccountId;
       if (paymentTypes == "wallet_recharge") {
+        Stripe.stripeAccountId = null;
+        await Stripe.instance.applySettings();
         // Platform (admin) Stripe — wallet top-up only, not salon bookings
         Map<String, dynamic> body = {
           'amount': stripeAmount.toString(),
@@ -255,13 +258,17 @@ class StripeService {
         clientSecret = connectResponse?["clientSecret"]?.toString() ?? "";
         final pk = connectResponse?["publishableKey"]?.toString();
         final connectSalonName = connectResponse?["salonName"]?.toString();
+        connectedAccountId =
+            connectResponse?["connectedAccountId"]?.toString() ?? "";
         if (connectSalonName != null && connectSalonName.isNotEmpty) {
           merchantDisplayName = connectSalonName;
         }
         if (pk != null && pk.isNotEmpty) {
           Stripe.publishableKey = pk;
-          await Stripe.instance.applySettings();
         }
+        Stripe.stripeAccountId =
+            connectedAccountId.isEmpty ? null : connectedAccountId;
+        await Stripe.instance.applySettings();
       }
 
       if (clientSecret.isEmpty) {
@@ -287,6 +294,10 @@ class StripeService {
         SetupPaymentSheetParameters setupPaymentSheetParameters =
             SetupPaymentSheetParameters(
           paymentIntentClientSecret: clientSecret,
+          stripeAccountId: (connectedAccountId != null &&
+                  connectedAccountId.isNotEmpty)
+              ? connectedAccountId
+              : null,
           appearance: PaymentSheetAppearance(
               colors: PaymentSheetAppearanceColors(
                   primary: AppColors.primaryAppColor)),
