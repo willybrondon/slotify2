@@ -296,6 +296,9 @@ async function createExpressAccountV2(salon, country) {
     throw new Error("Stripe n'a pas renvoyé de jeton de compte.");
   }
 
+  // SaaS + direct charges: Stripe Managed Risk. Do not request recipient /
+  // stripe_transfers here — that is treated as platform-liable (marketplace)
+  // and Stripe then rejects the create with losses_collector=application.
   return stripeV2Request("POST", "/v2/core/accounts", {
     account_token: token.id,
     identity: { country: countryCode },
@@ -310,13 +313,6 @@ async function createExpressAccountV2(salon, country) {
       merchant: {
         capabilities: {
           card_payments: { requested: true },
-        },
-      },
-      recipient: {
-        capabilities: {
-          stripe_balance: {
-            stripe_transfers: { requested: true },
-          },
         },
       },
     },
@@ -338,30 +334,7 @@ async function ensureConnectAccount(salon) {
   }
 
   const country = resolveStripeCountry(salon);
-  let account;
-  try {
-    account = await createExpressAccountV2(salon, country);
-  } catch (v2Err) {
-    try {
-      const stripeClient = getPlatformStripe();
-      account = await stripeClient.accounts.create({
-        type: "express",
-        country,
-        email: salon.email,
-        business_type: "individual",
-        capabilities: {
-          card_payments: { requested: true },
-          transfers: { requested: true },
-        },
-        metadata: {
-          salonId: salon._id.toString(),
-          salonName: salon.name || "",
-        },
-      });
-    } catch (v1Err) {
-      throw v2Err;
-    }
-  }
+  const account = await createExpressAccountV2(salon, country);
 
   salon.stripeConnect = {
     accountId: account.id,
