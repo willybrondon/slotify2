@@ -1272,6 +1272,13 @@ exports.selfRegister = async (req, res) => {
       `[SelfRegister] Salon ${salon.name} (${salon.email}) expert=${expert._id} services=${serviceObjectIds.length} plan=${assignedPlanId} source=${salon.source} partnero=${partneroPartnerKey || "-"} synced=${partneroSynced} checkout=${checkoutAvailable}`
     );
 
+    try {
+      const { notifySalonCreated } = require("../../services/salonLifecycleEmail.service");
+      notifySalonCreated(salon);
+    } catch (mailErr) {
+      console.warn("[SelfRegister] welcome email:", mailErr.message);
+    }
+
     return res.status(200).json({
       status: true,
       message: "Salon créé avec succès ! Vous pouvez vous connecter.",

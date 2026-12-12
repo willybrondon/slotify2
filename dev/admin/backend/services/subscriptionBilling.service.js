@@ -685,6 +685,14 @@ async function verifyOnboardingCheckout(sessionId) {
     (session.payment_status === "paid" ||
       session.payment_status === "no_payment_required");
   if (!paid) return { ok: false, reason: "not_paid", status: session.status };
+  try {
+    const {
+      notifySubscriptionPaidFromSession,
+    } = require("./salonLifecycleEmail.service");
+    notifySubscriptionPaidFromSession(session, { awaitingRegister: true });
+  } catch (mailErr) {
+    console.warn("[billing] subscription receipt email:", mailErr.message);
+  }
   return {
     ok: true,
     sessionId: session.id,
@@ -771,6 +779,12 @@ async function handleCheckoutSessionCompleted(session) {
       : null);
   if (!salon) {
     if (metaType === "onboarding_saas_subscription") {
+      try {
+        const {
+          notifySubscriptionPaidFromSession,
+        } = require("./salonLifecycleEmail.service");
+        notifySubscriptionPaidFromSession(session, { awaitingRegister: true });
+      } catch (_) {}
       // Salon is created after payment — attach at self-register.
       return { ok: true, pending: true, reason: "awaiting_salon_register" };
     }
@@ -802,6 +816,19 @@ async function handleCheckoutSessionCompleted(session) {
       planId: session.metadata?.planId || salon.subscription?.planId,
       status: "active",
     });
+  }
+
+  try {
+    const {
+      notifySubscriptionPaidFromSession,
+    } = require("./salonLifecycleEmail.service");
+    notifySubscriptionPaidFromSession(session, {
+      to: salon.email,
+      salonName: salon.name,
+      awaitingRegister: false,
+    });
+  } catch (mailErr) {
+    console.warn("[billing] subscription receipt email:", mailErr.message);
   }
 
   // Affiliate sale is recorded on invoice.paid (idempotent key in_*) — avoid double commission.
