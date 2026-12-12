@@ -117,6 +117,14 @@ exports.createOnboardingLink = async (req, res) => {
     if (!salon) {
       return res.status(200).send({ status: false, message: "Salon not found" });
     }
+    const { canMutateBusiness } = require("../../services/salonAccountLifecycle.service");
+    if (!canMutateBusiness(salon)) {
+      return res.status(200).send({
+        status: false,
+        message:
+          "Compte en cours de suppression : la configuration Stripe n'est plus disponible.",
+      });
+    }
 
     salon.paymentMethods = salon.paymentMethods || {};
     salon.paymentMethods.acceptStripe = true;

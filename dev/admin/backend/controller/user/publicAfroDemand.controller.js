@@ -9,7 +9,16 @@ function bad(res, message, code = 400) {
 
 async function loadSalon(salonId) {
   if (!salonId) return null;
-  return Salon.findOne({ _id: salonId, isDelete: false, isActive: true }).lean();
+  const salon = await Salon.findOne({
+    _id: salonId,
+    isDelete: false,
+    isActive: true,
+  }).lean();
+  const {
+    isPubliclyVisible,
+  } = require("../../services/salonAccountLifecycle.service");
+  if (!salon || !isPubliclyVisible(salon)) return null;
+  return salon;
 }
 
 function entryAllowsDepositWithoutAfroFlow(entry) {

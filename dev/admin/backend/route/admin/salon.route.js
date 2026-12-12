@@ -38,6 +38,26 @@ route.get("/getShareLink", checkAccessWithSecretKey(), admin, salonController.ge
 
 route.delete("/delete", checkAccessWithSecretKey(), admin, salonController.delete);
 
+const accountDeletionAdmin = require("../../controller/admin/accountDeletion.controller");
+route.get(
+  "/account-deletions",
+  checkAccessWithSecretKey(),
+  admin,
+  accountDeletionAdmin.list
+);
+route.get(
+  "/account-deletion",
+  checkAccessWithSecretKey(),
+  admin,
+  accountDeletionAdmin.getOne
+);
+route.post(
+  "/account-deletion/status",
+  checkAccessWithSecretKey(),
+  admin,
+  accountDeletionAdmin.setStatus
+);
+
 // Claim invitation routes
 route.post("/send-claim-invitation", checkAccessWithSecretKey(), admin, claimController.sendClaimInvitation);
 route.post("/bulk-send-invitations", checkAccessWithSecretKey(), admin, claimController.bulkSendInvitations);

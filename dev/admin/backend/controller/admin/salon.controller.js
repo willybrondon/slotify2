@@ -568,6 +568,14 @@ exports.delete = async (req, res) => {
 
     // Soft delete: Set isDelete flag instead of actually deleting
     salon.isDelete = true;
+    try {
+      const lifecycle = require("../../services/salonAccountLifecycle.service");
+      await lifecycle.cancelSaasSubscriptionAtPeriodEnd(salon);
+      salon.markModified("subscription");
+      salon.markModified("accountLifecycle");
+    } catch (lifeErr) {
+      console.warn("[Salon Delete] Stripe cancel:", lifeErr.message);
+    }
     await salon.save();
 
     // Also soft delete associated experts

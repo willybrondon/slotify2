@@ -144,6 +144,98 @@ function layout({ preheader, title, introHtml, bodyHtml, cta }) {
 </html>`;
 }
 
+function lowestPackCopy() {
+  const pack = getBillingPack("1m") || { price: 18.99, label: "1 mois" };
+  return `${Number(pack.price).toFixed(2).replace(".", ",")} € / ${pack.label}`;
+}
+
+function adminNotifyEmails() {
+  const list = [
+    process.env.DEMO_NOTIFY_EMAIL,
+    process.env.EMAIL,
+    "support@skedisy.com",
+  ]
+    .map((e) => String(e || "").trim().toLowerCase())
+    .filter(isValidEmail);
+  return [...new Set(list)];
+}
+
+async function notifyDemoRequestSubmitted(doc, { created } = {}) {
+  const email = String(doc?.email || "").trim().toLowerCase();
+  const pack = lowestPackCopy();
+  const requesterHtml = layout({
+    preheader: "Votre demande de démo Skedisy est bien reçue.",
+    title: "Demande de démo reçue",
+    introHtml: `<p>Merci. Nous avons bien reçu votre demande de démonstration pour Skedisy.</p>`,
+    bodyHtml: `<p style="margin:0 0 12px;font-size:16px;line-height:1.6;">Un membre de l’équipe vous contacte sur <strong>${escapeHtml(
+      email
+    )}</strong> pour convenir d’un créneau (visio ou téléphone). Aucun paiement n’est demandé à cette étape.</p>
+    <p style="margin:0;font-size:16px;line-height:1.6;">L’abonnement salon commence à <strong>${escapeHtml(
+      pack
+    )}</strong>.</p>`,
+  });
+  const requester = await sendHtml({
+    to: email,
+    subject: "Votre demande de démo Skedisy",
+    html: requesterHtml,
+    key: `demo_request_user:${String(doc?._id)}`,
+    kind: "demo_request_user",
+  });
+
+  const adminHtml = layout({
+    preheader: "Nouvelle demande de démo salon.",
+    title: "Nouvelle demande de démo",
+    introHtml: `<p>${created ? "Un salon demande une démo." : "Relance / demande déjà ouverte."}</p>`,
+    bodyHtml: `<p style="margin:0;font-size:16px;line-height:1.6;">E-mail : <strong>${escapeHtml(
+      email
+    )}</strong><br>Statut : ${escapeHtml(doc?.status || "requested")}</p>`,
+    cta: [
+      {
+        label: "Ouvrir l’admin démos",
+        href: `${getBaseUrl()}/admin/demoRequests`,
+      },
+    ],
+  });
+  const admins = adminNotifyEmails();
+  const adminResults = [];
+  for (const to of admins) {
+    adminResults.push(
+      await sendHtml({
+        to,
+        subject: `Demande de démo Skedisy — ${email}`,
+        html: adminHtml,
+        key: `demo_request_admin:${String(doc?._id)}:${to}`,
+        kind: "demo_request_admin",
+      })
+    );
+  }
+  return { requester, adminResults };
+}
+
+async function notifyDemoInvite(doc, url) {
+  const email = String(doc?.email || "").trim().toLowerCase();
+  const pack = lowestPackCopy();
+  const html = layout({
+    preheader: "Lien pour souscrire et créer votre salon Skedisy.",
+    title: "Votre lien après la démo",
+    introHtml: `<p>Suite à votre démonstration, voici le lien pour souscrire et créer votre salon.</p>`,
+    bodyHtml: `<p style="margin:0 0 12px;font-size:16px;line-height:1.6;">Paiement de l’abonnement (à partir de <strong>${escapeHtml(
+      pack
+    )}</strong>), puis création de votre salon. Pas de questionnaire.</p>
+    <p style="margin:0;font-size:14px;line-height:1.6;color:#666;">Ce lien est personnel et lié à ${escapeHtml(
+      email
+    )}. Il expire sous 30 jours.</p>`,
+    cta: [{ label: "Payer et créer mon salon", href: url }],
+  });
+  return sendHtml({
+    to: email,
+    subject: "Skedisy — payer et créer votre salon",
+    html,
+    key: `demo_invite:${String(doc?._id)}:${String(doc?.inviteSentAt || Date.now())}`,
+    kind: "demo_invite",
+  });
+}
+
 async function sendHtml({ to, subject, html, key, kind }) {
   if (!process.env.SENDGRID_API_KEY) {
     console.warn("[SalonLifecycleEmail] SENDGRID_API_KEY missing; skip", kind);
@@ -174,6 +266,32 @@ async function sendHtml({ to, subject, html, key, kind }) {
     } catch (_) {}
     return { ok: false, error: err.message };
   }
+}
+
+function stripeSetupHtml(paymentsUrl) {
+  return `<div style="margin:22px 0 8px;padding:18px 18px 8px;background:#faf8f6;border:1px solid #eee;border-radius:10px;">
+    <p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#c45c26;font-weight:700;">Activer le paiement carte (Stripe)</p>
+    <p style="margin:0 0 12px;font-size:15px;line-height:1.6;">Sans cette étape, vos clientes ne verront <strong>pas</strong> Stripe au paiement d’une prestation. L’argent va <strong>directement sur votre compte bancaire</strong> (pas sur Skedisy).</p>
+    <ol style="margin:0 0 12px;padding-left:20px;font-size:15px;line-height:1.65;color:#333;">
+      <li>Connectez-vous à l’espace salon, menu <strong>Paiements</strong>.</li>
+      <li>Activez <strong>Carte bancaire (Stripe)</strong>, puis cliquez sur <strong>Configurer Stripe</strong>.</li>
+      <li>Sur la page Stripe, renseignez <strong>votre salon</strong> (pas Skedisy) :
+        <ul style="margin:8px 0 0;padding-left:18px;">
+          <li>dénomination sociale (identique au Kbis)</li>
+          <li>numéro <strong>SIREN</strong> (9 chiffres)</li>
+          <li>adresse et téléphone de l’établissement</li>
+          <li>secteur d’activité (beauté / coiffure / soins)</li>
+          <li>site web ou page Skedisy du salon</li>
+          <li><strong>IBAN</strong> du compte qui recevra les virements (relevé bancaire, pas seulement un RIB scanné flou)</li>
+        </ul>
+      </li>
+      <li>Validez jusqu’à « compte activé ». Stripe peut demander 1 à 2 jours pour les virements.</li>
+    </ol>
+    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#555;">En environnement de test, des données fictives suffisent. En production, utilisez les <strong>vraies</strong> informations de votre entreprise.</p>
+    <p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;">
+      <a href="${escapeHtml(paymentsUrl)}" style="color:#c45c26;font-weight:600;text-decoration:none;">Ouvrir la configuration des paiements →</a>
+    </p>
+  </div>`;
 }
 
 function infoTable(rows) {
@@ -223,8 +341,11 @@ async function sendSubscriptionPaidEmail({
         ["E-mail", to],
       ]) +
       (awaitingRegister
-        ? `<p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Prochaine étape : créez votre fiche salon (environ 2 minutes). Conservez cet e-mail : il vous servira d'identifiant de connexion.</p>`
-        : `<p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Connectez-vous à votre espace salon pour gérer vos rendez-vous, votre vitrine et vos paiements clients.</p>`),
+        ? `<p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Prochaine étape : créez votre fiche salon (environ 2 minutes). Conservez cet e-mail : il vous servira d'identifiant de connexion.</p>
+           <p style="margin:12px 0 0;font-size:15px;line-height:1.6;">Ensuite, dans l’espace salon, configurez Stripe pour que vos clientes puissent payer une prestation par carte. L’argent arrive sur <strong>votre</strong> IBAN.</p>`
+        : `<p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Connectez-vous à votre espace salon pour gérer vos rendez-vous, votre vitrine et vos paiements clients.</p>${stripeSetupHtml(
+            `${getBaseUrl()}/salonpanel/paymentSettings`
+          )}`),
     cta: awaitingRegister
       ? [
           { label: "Créer mon salon", href: continueUrl },
@@ -248,12 +369,13 @@ async function sendSalonWelcomeEmail(salon) {
   const publicUrl = salonPublicUrl(salon);
   const paymentsUrl = `${getBaseUrl()}/salonpanel/paymentSettings`;
   const html = layout({
-    preheader: "Votre salon est créé. Voici vos liens pour vous connecter et partager votre vitrine.",
+    preheader:
+      "Votre salon est créé. Configurez Stripe pour accepter la carte sur vos prestations.",
     title: "Votre salon est en ligne",
     introHtml: `<p style="margin:0 0 12px;">Bonjour,</p>
       <p style="margin:0;">Le salon <strong>${escapeHtml(
         salon?.name || ""
-      )}</strong> a bien été créé sur Skedisy. Vous pouvez dès maintenant vous connecter et partager votre page de réservation.</p>`,
+      )}</strong> a bien été créé sur Skedisy. Vous pouvez dès maintenant vous connecter, partager votre page de réservation et <strong>activer le paiement par carte</strong>.</p>`,
     bodyHtml:
       infoTable([
         ["Salon", salon?.name],
@@ -264,8 +386,8 @@ async function sendSalonWelcomeEmail(salon) {
       `<p style="margin:18px 0 8px;font-size:15px;line-height:1.6;">Partagez ce lien sur Instagram, TikTok, WhatsApp ou votre Google Business : vos clientes réservent directement.</p>
        <p style="margin:0;padding:12px 14px;background:#faf8f6;border-radius:8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;word-break:break-all;">
          <a href="${escapeHtml(publicUrl)}" style="color:#c45c26;text-decoration:none;">${escapeHtml(publicUrl)}</a>
-       </p>
-       <p style="margin:18px 0 0;font-size:15px;line-height:1.6;">Pour encaisser les cartes bancaires de vos clientes, configurez Stripe dans <strong>Paiements</strong> (espace salon).</p>`,
+       </p>` +
+      stripeSetupHtml(paymentsUrl),
     cta: [
       { label: "Me connecter", href: loginUrl },
       { label: "Voir ma page salon", href: publicUrl, secondary: true },
@@ -315,10 +437,131 @@ function notifySalonCreated(salon) {
   });
 }
 
+function formatDateFr(d) {
+  if (!d) return "la fin de la période en cours";
+  try {
+    return new Date(d).toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  } catch (_) {
+    return "la fin de la période en cours";
+  }
+}
+
+async function sendAccountDeletionEmail(salon, billing = {}) {
+  const to = salon?.email;
+  const paidUntil = billing.paidUntil || salon?.accountLifecycle?.paidUntil;
+  const loginUrl = `${getBaseUrl()}/salonpanel/login`;
+  const html = layout({
+    preheader:
+      "Votre demande de suppression a été enregistrée. L'abonnement est résilié à la fin de la période payée.",
+    title: "Demande de suppression de compte",
+    introHtml: `<p style="margin:0 0 12px;">Bonjour,</p>
+      <p style="margin:0;">Nous confirmons la demande de suppression du salon <strong>${escapeHtml(
+        salon?.name || ""
+      )}</strong>.</p>`,
+    bodyHtml:
+      infoTable([
+        ["Salon", salon?.name],
+        ["Date de la demande", formatDateFr(salon?.accountLifecycle?.requestedAt || new Date())],
+        ["Profil public", "Masqué — plus de nouvelles réservations"],
+        ["Abonnement", "Renouvellement automatique désactivé"],
+        ["Fin de l'abonnement payé", formatDateFr(paidUntil)],
+      ]) +
+      `<p style="margin:16px 0 8px;font-size:15px;line-height:1.6;">Votre abonnement <strong>ne s'arrête pas aujourd'hui</strong> : vous conservez l'accès aux fonctions déjà payées jusqu'au <strong>${escapeHtml(
+        formatDateFr(paidUntil)
+      )}</strong>. Aucun nouveau prélèvement ne sera effectué ensuite. Cette suppression <strong>n'entraîne pas de remboursement automatique</strong> des mois déjà payés.</p>
+       <p style="margin:12px 0 0;font-size:15px;line-height:1.6;">Votre compte Stripe Connect n'est <strong>pas</strong> fermé immédiatement (virements, remboursements ou litiges éventuels). L'espace salon reste accessible en lecture limitée (réservations, factures) jusqu'à la clôture définitive.</p>`,
+    cta: [{ label: "Espace salon (accès limité)", href: loginUrl }],
+  });
+  return sendHtml({
+    to,
+    subject: "Votre demande de suppression de compte Skedisy",
+    html,
+    key: `salon_deletion:${String(salon?._id)}`,
+    kind: "account_deletion",
+  });
+}
+
+function notifyAccountDeletionRequested(salon, billing) {
+  return sendAccountDeletionEmail(salon, billing).catch((err) => {
+    console.warn("[SalonLifecycleEmail] deletion notify:", err.message);
+  });
+}
+
+async function sendSubscriptionCancelAtPeriodEndEmail(salon, billing) {
+  const to = String(salon?.email || "").trim();
+  const paidUntil = billing?.paidUntil || salon?.subscription?.currentPeriodEnd;
+  const loginUrl = `${getBaseUrl()}/salonpanel/`;
+  const html = layout({
+    preheader: "Votre abonnement Skedisy reste actif jusqu’à la fin de la période payée.",
+    title: "Abonnement : renouvellement désactivé",
+    introHtml: `<p>Nous avons bien enregistré l’annulation du renouvellement automatique.</p>`,
+    bodyHtml:
+      infoTable([
+        ["Salon", salon?.name || ""],
+        ["Actif jusqu’au", formatDateFr(paidUntil)],
+      ]) +
+      `<p style="margin:16px 0 8px;font-size:15px;line-height:1.6;">Votre <strong>compte professionnel reste ouvert</strong>. Votre profil reste visible et vous pouvez encore recevoir des réservations et des paiements jusqu’au <strong>${escapeHtml(
+        formatDateFr(paidUntil)
+      )}</strong>.</p>
+      <p style="margin:12px 0 0;font-size:15px;line-height:1.6;">Aucun nouveau prélèvement ne sera effectué ensuite. Cette résiliation <strong>n’entraîne pas de remboursement automatique</strong> et <strong>ne ferme pas</strong> votre compte Stripe Connect.</p>
+      <p style="margin:12px 0 0;font-size:15px;line-height:1.6;">À la fin de la période payée, votre profil public sera masqué jusqu’à un nouvel abonnement. Vous pourrez toujours vous connecter (historique, factures, paiements en attente).</p>`,
+    cta: [{ label: "Espace salon", href: loginUrl }],
+  });
+  return sendHtml({
+    to,
+    subject: "Skedisy — renouvellement d’abonnement désactivé",
+    html,
+    key: `sub_cancel_period:${String(salon?._id)}:${String(paidUntil || "")}`,
+    kind: "subscription_cancel_at_period_end",
+  });
+}
+
+function notifySubscriptionCancelAtPeriodEnd(salon, billing) {
+  return sendSubscriptionCancelAtPeriodEndEmail(salon, billing).catch((err) => {
+    console.warn("[SalonLifecycleEmail] cancel-at-period-end:", err.message);
+  });
+}
+
+async function sendSubscriptionExpiredPausedEmail(salon) {
+  const to = String(salon?.email || "").trim();
+  const loginUrl = `${getBaseUrl()}/salonpanel/profile?tab=subscription`;
+  const html = layout({
+    preheader: "Votre profil public est masqué jusqu’à un nouvel abonnement.",
+    title: "Abonnement terminé — profil masqué",
+    introHtml: `<p>La période déjà payée est terminée. Votre abonnement est résilié.</p>`,
+    bodyHtml: `<p style="margin:0 0 12px;font-size:16px;line-height:1.6;">Votre <strong>compte Skedisy reste accessible</strong> : connexion, réservations passées, factures et paiements en attente.</p>
+    <p style="margin:0 0 12px;font-size:16px;line-height:1.6;">Votre <strong>profil public est masqué</strong> et les nouvelles réservations sont arrêtées jusqu’à ce que vous repreniez un abonnement. Les fonctions Premium sont désactivées.</p>
+    <p style="margin:0;font-size:16px;line-height:1.6;">Votre compte Stripe Connect n’est <strong>pas</strong> fermé.</p>`,
+    cta: [{ label: "Reprendre un abonnement", href: loginUrl }],
+  });
+  return sendHtml({
+    to,
+    subject: "Skedisy — profil public masqué (abonnement terminé)",
+    html,
+    key: `sub_expired_pause:${String(salon?._id)}:${new Date().toISOString().slice(0, 10)}`,
+    kind: "subscription_expired_profile_paused",
+  });
+}
+
+function notifySubscriptionExpiredProfilePaused(salon) {
+  return sendSubscriptionExpiredPausedEmail(salon).catch((err) => {
+    console.warn("[SalonLifecycleEmail] expired pause:", err.message);
+  });
+}
+
 module.exports = {
   sendSubscriptionPaidEmail,
   sendSalonWelcomeEmail,
   notifySubscriptionPaidFromSession,
   notifySalonCreated,
+  notifyAccountDeletionRequested,
+  notifyDemoRequestSubmitted,
+  notifyDemoInvite,
+  notifySubscriptionCancelAtPeriodEnd,
+  notifySubscriptionExpiredProfilePaused,
   salonPublicUrl,
 };

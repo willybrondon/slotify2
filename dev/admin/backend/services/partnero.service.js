@@ -101,11 +101,20 @@ function deleteJson(pathname, apiKey) {
 /**
  * Create / link referred customer after salon self-register.
  */
+function withReferralUrl(body, referralUrl) {
+  const url = String(referralUrl || "").trim();
+  if (!url) return body;
+  body.options = { ...(body.options || {}), referral_url: url };
+  return body;
+}
+
 async function createReferredCustomer({
   partnerKey,
   customerKey,
   email,
   name,
+  coupon,
+  referralUrl,
 }) {
   const apiKey = String(process.env.PARTNERO_API_KEY || "").trim();
   const key = String(customerKey || "").trim();
@@ -126,6 +135,11 @@ async function createReferredCustomer({
   if (partner) {
     body.partner = { key: partner };
   }
+  const couponCode = String(coupon || "").trim();
+  if (couponCode) {
+    body.metadata = { coupon: couponCode };
+  }
+  withReferralUrl(body, referralUrl);
 
   const res = await postJson("/v1/customers", body, apiKey);
   if (!res.status || res.status >= 400) {
@@ -152,6 +166,7 @@ async function createSaleTransaction({
   currency,
   productId,
   productType,
+  referralUrl,
 }) {
   const apiKey = String(process.env.PARTNERO_API_KEY || "").trim();
   const cKey = String(customerKey || "").trim();
@@ -182,11 +197,13 @@ async function createSaleTransaction({
   const partner = String(partnerKey || "").trim();
   if (partner) {
     body.partner = { key: partner };
+    body.customer.partner = { key: partner };
     body.options = { create_customer: true };
     if (!body.customer.name && body.customer.email) {
       body.customer.name = body.customer.email.split("@")[0];
     }
   }
+  withReferralUrl(body, referralUrl);
 
   const res = await postJson("/v1/transactions", body, apiKey);
   // Duplicate key = already recorded → treat as success (idempotent)

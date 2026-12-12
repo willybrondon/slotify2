@@ -8,6 +8,7 @@ const Setting = require("../models/setting.model");
 const Salon = require("../models/salon.model");
 const SubscriptionPlan = require("../models/subscriptionPlan.model");
 const partnero = require("./partnero.service");
+const PendingAffiliateSale = require("../models/pendingAffiliateSale.model");
 const { assignPlanToSalon } = require("./subscription.service");
 const {
   SUBSCRIPTION_BILLING_PACKS,
@@ -490,6 +491,9 @@ async function recordAffiliateSale(salon, {
     salon.partnero?.customerKey || salon._id
   );
   const partnerKey = String(salon.partnero?.partnerKey || "").trim();
+  if (!partnerKey) {
+    return { ok: false, skipped: true, reason: "no_partner" };
+  }
 
   // Ensure customer exists in Partnero when we have a partner (phase 1 may have missed)
   if (partnerKey && !salon.partnero?.signupSynced) {
@@ -498,6 +502,8 @@ async function recordAffiliateSale(salon, {
       customerKey,
       email: salon.email,
       name: salon.name,
+      coupon: salon.partnero?.coupon || "",
+      referralUrl: salon.partnero?.referralUrl || "",
     });
     if (sync.ok) {
       salon.partnero.signupSynced = true;
@@ -517,6 +523,7 @@ async function recordAffiliateSale(salon, {
     currency: currency || "EUR",
     productId: planId || salon.subscription?.planId || "",
     productType: interval === "year" ? "yearly" : "monthly",
+    referralUrl: salon.partnero?.referralUrl || "",
   });
 
   await markSale(salon, {
@@ -530,6 +537,148 @@ async function recordAffiliateSale(salon, {
   });
 
   return result;
+}
+
+function partnerKeyFromStripeObject(obj) {
+  return String(
+    obj?.metadata?.partneroPartnerKey ||
+      obj?.metadata?.partner_key ||
+      obj?.subscription_details?.metadata?.partneroPartnerKey ||
+      ""
+  ).trim();
+}
+
+async function rememberPendingAffiliateSale({
+  stripeCustomerId,
+  stripeInvoiceId,
+  stripeSessionId,
+  stripeSubscriptionId,
+  partnerKey,
+  coupon,
+  referralUrl,
+  email,
+  amount,
+  currency,
+  planId,
+  interval,
+}) {
+  const invoiceId = String(stripeInvoiceId || "").trim();
+  const partner = String(partnerKey || "").trim();
+  if (!invoiceId || !partner || !(Number(amount) > 0)) return null;
+  await PendingAffiliateSale.findOneAndUpdate(
+    { stripeInvoiceId: invoiceId },
+    {
+      stripeCustomerId: String(stripeCustomerId || ""),
+      stripeInvoiceId: invoiceId,
+      stripeSessionId: String(stripeSessionId || ""),
+      stripeSubscriptionId: String(stripeSubscriptionId || ""),
+      partnerKey: partner,
+      coupon: String(coupon || "").trim(),
+      referralUrl: String(referralUrl || "").trim().slice(0, 500),
+      email: String(email || "").trim().toLowerCase(),
+      amount: Number(amount),
+      currency: String(currency || "EUR").toUpperCase(),
+      planId: String(planId || ""),
+      interval: String(interval || ""),
+      status: "pending",
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+}
+
+async function applyAffiliateAttributionToSalon(salon, { partnerKey, coupon, referralUrl } = {}) {
+  const partner = String(partnerKey || salon?.partnero?.partnerKey || "").trim();
+  const code = String(coupon || salon?.partnero?.coupon || "").trim();
+  const landing = String(referralUrl || salon?.partnero?.referralUrl || "").trim().slice(0, 500);
+  if (!partner && !code && !landing) return salon;
+  salon.partnero = salon.partnero || {};
+  if (partner && !salon.partnero.partnerKey) salon.partnero.partnerKey = partner;
+  if (code && !salon.partnero.coupon) salon.partnero.coupon = code;
+  if (landing && !salon.partnero.referralUrl) salon.partnero.referralUrl = landing;
+  if (!salon.partnero.customerKey) salon.partnero.customerKey = String(salon._id);
+  if (!salon.partnero.signupAt) salon.partnero.signupAt = new Date();
+  salon.markModified("partnero");
+  return salon;
+}
+
+async function flushPendingAffiliateSales(salon) {
+  if (!salon?._id) return { flushed: 0 };
+  const customerId = String(salon.subscription?.stripeCustomerId || "").trim();
+  const email = String(salon.email || "").trim().toLowerCase();
+  const query = {
+    status: "pending",
+    $or: [
+      customerId ? { stripeCustomerId: customerId } : null,
+      email ? { email } : null,
+    ].filter(Boolean),
+  };
+  if (!query.$or.length) return { flushed: 0 };
+  const pending = await PendingAffiliateSale.find(query);
+  let flushed = 0;
+  for (const row of pending) {
+    await applyAffiliateAttributionToSalon(salon, {
+      partnerKey: row.partnerKey,
+      coupon: row.coupon,
+      referralUrl: row.referralUrl,
+    });
+    const result = await recordAffiliateSale(salon, {
+      transactionKey: `in_${row.stripeInvoiceId}`,
+      amount: row.amount,
+      currency: row.currency,
+      planId: row.planId,
+      interval: row.interval,
+    });
+    row.status = result.ok || result.duplicate ? "applied" : "pending";
+    row.appliedAt = result.ok || result.duplicate ? new Date() : null;
+    row.salonId = salon._id;
+    await row.save();
+    if (result.ok || result.duplicate) flushed += 1;
+  }
+  return { flushed };
+}
+
+async function recordAffiliateSaleFromCheckoutSession(salon, sessionId) {
+  const id = String(sessionId || "").trim();
+  if (!id) return { skipped: true };
+  const stripe = await getStripeClient();
+  const session = await stripe.checkout.sessions.retrieve(id, {
+    expand: ["invoice", "subscription"],
+  });
+  await applyAffiliateAttributionToSalon(salon, {
+    partnerKey: partnerKeyFromStripeObject(session) ||
+      partnerKeyFromStripeObject(session.subscription),
+    coupon: session.metadata?.coupon || "",
+    referralUrl: session.metadata?.partneroReferralUrl || "",
+  });
+  await salon.save();
+
+  let invoice =
+    session.invoice && typeof session.invoice === "object"
+      ? session.invoice
+      : null;
+  const subId =
+    typeof session.subscription === "string"
+      ? session.subscription
+      : session.subscription?.id || "";
+  if (!invoice && subId) {
+    const listed = await stripe.invoices.list({
+      subscription: subId,
+      limit: 3,
+    });
+    invoice = listed.data?.[0] || null;
+  }
+  const amountPaid =
+    typeof invoice?.amount_paid === "number" ? invoice.amount_paid / 100 : 0;
+  if (invoice?.id && amountPaid > 0) {
+    return recordAffiliateSale(salon, {
+      transactionKey: `in_${invoice.id}`,
+      amount: amountPaid,
+      currency: String(invoice.currency || "eur").toUpperCase(),
+      planId: session.metadata?.planId || salon.subscription?.planId,
+      interval: session.metadata?.interval || "",
+    });
+  }
+  return flushPendingAffiliateSales(salon);
 }
 
 async function applySubscriptionToSalon(
@@ -581,9 +730,34 @@ async function applySubscriptionToSalon(
     incomplete: "past_due",
     incomplete_expired: "canceled",
   };
-  const mapped = statusMap[subscription.status] || "active";
+  let mapped = statusMap[subscription.status] || "active";
+  if (subscription.cancel_at_period_end && mapped === "active") {
+    mapped = "cancel_at_period_end";
+  }
+  salon.subscription.status = mapped;
 
   salon.markModified("subscription");
+  const lifecycle = require("./salonAccountLifecycle.service");
+  if (
+    mapped === "cancel_at_period_end" &&
+    periodEnd &&
+    periodEnd.getTime() < Date.now()
+  ) {
+    await lifecycle.applyPaidSubscriptionExpired(salon, { by: "stripe" });
+    return Salon.findById(salon._id);
+  }
+  if (mapped === "canceled" || mapped === "unpaid") {
+    await lifecycle.applyPaidSubscriptionExpired(salon, { by: "stripe" });
+    return Salon.findById(salon._id);
+  }
+  if (
+    mapped === "active" ||
+    mapped === "trialing" ||
+    mapped === "cancel_at_period_end" ||
+    mapped === "past_due"
+  ) {
+    await lifecycle.restoreProfileAfterPaidSubscription(salon);
+  }
   await salon.save();
   await assignPlanToSalon(salon._id, { planId, status: mapped });
   return Salon.findById(salon._id);
@@ -607,7 +781,23 @@ async function resolveCheckoutPlanId() {
 /**
  * Public onboarding: Stripe Checkout before salon account exists.
  */
-async function createOnboardingCheckout({ packId, email }) {
+async function resolveStripePromotionCode(stripe, code) {
+  const raw = String(code || "").trim();
+  if (!raw) return null;
+  try {
+    const listed = await stripe.promotionCodes.list({
+      code: raw,
+      active: true,
+      limit: 1,
+    });
+    return listed.data?.[0] || null;
+  } catch (err) {
+    console.warn("[billing] promotion code lookup:", err.message);
+    return null;
+  }
+}
+
+async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey, coupon, referralUrl }) {
   const pack = getBillingPack(packId);
   if (!pack) throw new Error("Pack d'abonnement invalide.");
   const plan = await resolveCheckoutPlanId();
@@ -615,31 +805,49 @@ async function createOnboardingCheckout({ packId, email }) {
 
   const priceId = await ensureStripePriceForPack(plan, pack);
   const stripe = await getStripeClient();
-  const emailNorm = String(email || "")
+  let emailNorm = String(email || "")
     .trim()
     .toLowerCase();
+  const inviteRaw = String(inviteToken || "").trim();
+  if (inviteRaw) {
+    const demoRequest = require("./demoRequest.service");
+    const invite = await demoRequest.assertInviteForCheckout(inviteRaw, emailNorm);
+    emailNorm = invite.email;
+  }
   const metaInterval = `pack_${pack.packId}`;
+  const partnerRaw = String(partnerKey || "").trim();
+  const couponRaw = String(coupon || "").trim();
+  const referralRaw = String(referralUrl || "").trim().slice(0, 500);
+  const extraQuery =
+    (inviteRaw ? `&invite=${encodeURIComponent(inviteRaw)}` : "") +
+    (partnerRaw ? `&aff=${encodeURIComponent(partnerRaw)}` : "") +
+    (couponRaw ? `&coupon=${encodeURIComponent(couponRaw)}` : "");
+  const affMeta = {
+    type: "onboarding_saas_subscription",
+    packId: pack.packId,
+    planId: plan.planId,
+    interval: metaInterval,
+    inviteToken: inviteRaw,
+    partneroPartnerKey: partnerRaw,
+    coupon: couponRaw,
+    partneroReferralUrl: referralRaw,
+  };
   const sessionParams = {
     mode: "subscription",
     line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${baseUrl()}/salon/rejoindre?billing=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${baseUrl()}/salon/rejoindre?billing=cancelled`,
+    success_url: `${baseUrl()}/salon/rejoindre?billing=success&session_id={CHECKOUT_SESSION_ID}${extraQuery}`,
+    cancel_url: `${baseUrl()}/salon/rejoindre?billing=cancelled${extraQuery}`,
     allow_promotion_codes: true,
-    metadata: {
-      type: "onboarding_saas_subscription",
-      packId: pack.packId,
-      planId: plan.planId,
-      interval: metaInterval,
-    },
+    metadata: affMeta,
     subscription_data: {
-      metadata: {
-        type: "onboarding_saas_subscription",
-        packId: pack.packId,
-        planId: plan.planId,
-        interval: metaInterval,
-      },
+      metadata: affMeta,
     },
   };
+  const promo = await resolveStripePromotionCode(stripe, couponRaw);
+  if (promo?.id) {
+    sessionParams.discounts = [{ promotion_code: promo.id }];
+    delete sessionParams.allow_promotion_codes;
+  }
   if (emailNorm && emailNorm.includes("@")) {
     sessionParams.customer_email = emailNorm;
   }
@@ -709,6 +917,10 @@ async function verifyOnboardingCheckout(sessionId) {
     email: String(session.customer_details?.email || session.customer_email || "")
       .trim()
       .toLowerCase(),
+    inviteToken: String(session.metadata?.inviteToken || "").trim(),
+    partneroPartnerKey: partnerKeyFromStripeObject(session),
+    coupon: String(session.metadata?.coupon || "").trim(),
+    partneroReferralUrl: String(session.metadata?.partneroReferralUrl || "").trim(),
   };
 }
 
@@ -719,6 +931,11 @@ async function attachOnboardingCheckoutToSalon(salon, sessionId) {
   }
   const stripe = await getStripeClient();
   salon.subscription = salon.subscription || {};
+  await applyAffiliateAttributionToSalon(salon, {
+    partnerKey: verified.partneroPartnerKey,
+    coupon: verified.coupon,
+    referralUrl: verified.partneroReferralUrl,
+  });
   if (verified.customerId) {
     salon.subscription.stripeCustomerId = verified.customerId;
   }
@@ -752,11 +969,20 @@ async function attachOnboardingCheckoutToSalon(salon, sessionId) {
           planId: verified.planId,
           packId: verified.packId,
           type: "saas_subscription",
+          partneroPartnerKey: verified.partneroPartnerKey || salon.partnero?.partnerKey || "",
+          coupon: verified.coupon || salon.partnero?.coupon || "",
+          partneroReferralUrl: verified.partneroReferralUrl || salon.partnero?.referralUrl || "",
         },
       });
     } catch (e) {
       console.warn("[billing] attach metadata:", e.message);
     }
+  }
+  try {
+    await recordAffiliateSaleFromCheckoutSession(salon, sessionId);
+    await flushPendingAffiliateSales(salon);
+  } catch (affErr) {
+    console.warn("[billing] affiliate attach:", affErr.message);
   }
   return verifyOnboardingCheckout(sessionId);
 }
@@ -859,8 +1085,40 @@ async function handleInvoicePaid(invoice) {
     (subscription && (await findSalonFromStripeObject(subscription))) ||
     (await findSalonFromStripeObject(invoice));
   if (!salon) {
-    console.warn("[billing] invoice.paid: salon not found", invoice.id);
-    return { ok: false, reason: "salon_not_found" };
+    const partnerKey = partnerKeyFromStripeObject(subscription) ||
+      partnerKeyFromStripeObject(invoice);
+    await rememberPendingAffiliateSale({
+      stripeCustomerId:
+        typeof invoice.customer === "string"
+          ? invoice.customer
+          : invoice.customer?.id || "",
+      stripeInvoiceId: invoice.id,
+      stripeSubscriptionId: subId || "",
+      partnerKey,
+      coupon: String(
+        subscription?.metadata?.coupon || invoice?.metadata?.coupon || ""
+      ).trim(),
+      referralUrl: String(
+        subscription?.metadata?.partneroReferralUrl ||
+          invoice?.metadata?.partneroReferralUrl ||
+          ""
+      ).trim(),
+      email: String(
+        invoice.customer_email || subscription?.metadata?.email || ""
+      )
+        .trim()
+        .toLowerCase(),
+      amount: amountPaid,
+      currency: String(invoice.currency || "eur").toUpperCase(),
+      planId: String(subscription?.metadata?.planId || "").toLowerCase(),
+      interval: String(subscription?.metadata?.interval || ""),
+    });
+    console.warn(
+      "[billing] invoice.paid: salon not found yet, queued affiliate",
+      invoice.id,
+      partnerKey || "no-partner"
+    );
+    return { ok: true, pending: true, reason: "awaiting_salon_register" };
   }
 
   if (subscription) {
@@ -901,15 +1159,8 @@ async function handleSubscriptionUpdated(subscription) {
 async function handleSubscriptionDeleted(subscription) {
   const salon = await findSalonFromStripeObject(subscription);
   if (!salon) return { ok: false, reason: "salon_not_found" };
-  salon.subscription = salon.subscription || {};
-  salon.subscription.status = "canceled";
-  salon.subscription.cancelAtPeriodEnd = false;
-  salon.markModified("subscription");
-  await salon.save();
-  // Downgrade to free entitlements
-  try {
-    await assignPlanToSalon(salon._id, { planId: "free", status: "active" });
-  } catch (_) {}
+  const lifecycle = require("./salonAccountLifecycle.service");
+  await lifecycle.applyPaidSubscriptionExpired(salon, { by: "stripe" });
   return { ok: true };
 }
 
@@ -947,6 +1198,39 @@ async function handleInvoiceRefundedOrChargeRefunded(obj) {
   return { ok: true };
 }
 
+async function backfillPaidInvoicesForSalon(salon) {
+  if (!salon) return { skipped: true };
+  await flushPendingAffiliateSales(salon);
+  const partnerKey = String(salon.partnero?.partnerKey || "").trim();
+  const customerId = String(salon.subscription?.stripeCustomerId || "").trim();
+  if (!partnerKey || !customerId) {
+    return { skipped: true, reason: !partnerKey ? "no_partner" : "no_customer" };
+  }
+  const stripe = await getStripeClient();
+  const listed = await stripe.invoices.list({
+    customer: customerId,
+    status: "paid",
+    limit: 5,
+  });
+  let recorded = 0;
+  for (const invoice of listed.data || []) {
+    const amountPaid =
+      typeof invoice.amount_paid === "number" ? invoice.amount_paid / 100 : 0;
+    if (!(amountPaid > 0)) continue;
+    const result = await recordAffiliateSale(salon, {
+      transactionKey: `in_${invoice.id}`,
+      amount: amountPaid,
+      currency: String(invoice.currency || "eur").toUpperCase(),
+      planId: salon.subscription?.planId || "",
+      interval: salon.subscription?.packId
+        ? `pack_${salon.subscription.packId}`
+        : "month",
+    });
+    if (result?.ok || result?.duplicate) recorded += 1;
+  }
+  return { recorded };
+}
+
 module.exports = {
   createSubscriptionCheckout,
   createOnboardingCheckout,
@@ -962,6 +1246,8 @@ module.exports = {
   handleSubscriptionDeleted,
   handleInvoiceRefundedOrChargeRefunded,
   recordAffiliateSale,
+  flushPendingAffiliateSales,
+  backfillPaidInvoicesForSalon,
   getStripeClient,
   SUBSCRIPTION_BILLING_PACKS,
 };

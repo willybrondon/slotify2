@@ -26,7 +26,10 @@ exports.createBookingStripePaymentIntent = async (req, res) => {
     }
 
     const salon = await Salon.findById(salonId);
-    if (!salon || salon.isDelete || !salon.isActive) {
+    const {
+      acceptsNewBookings,
+    } = require("../../services/salonAccountLifecycle.service");
+    if (!salon || salon.isDelete || !salon.isActive || !acceptsNewBookings(salon)) {
       return res.status(200).send({ status: false, message: "Salon not found." });
     }
 

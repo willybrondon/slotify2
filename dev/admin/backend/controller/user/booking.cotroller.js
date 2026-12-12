@@ -577,8 +577,14 @@ exports.newBooking = async (req, res, next) => {
       return res.status(200).send({ status: false, message: "Expert not found" });
     }
 
-    if (!salon || !salon.isActive) {
-      return res.status(200).send({ status: false, message: "Salon not found" });
+    const {
+      acceptsNewBookings,
+    } = require("../../services/salonAccountLifecycle.service");
+    if (!salon || !salon.isActive || !acceptsNewBookings(salon)) {
+      return res.status(200).send({
+        status: false,
+        message: "Ce salon n'accepte plus de nouvelles réservations.",
+      });
     }
 
     // SQUIRE wedge: optional ServiceDemand overrides catalogue price/duration

@@ -45,7 +45,10 @@ module.exports = async (req, res, next) => {
     }
 
     const salon = await Salon.findById(salonId);
-    if (!salon || salon.isDelete) {
+    const {
+      isAccountClosed,
+    } = require("../services/salonAccountLifecycle.service");
+    if (!salon || salon.isDelete || isAccountClosed(salon)) {
       return res
         .status(403)
         .json({ status: false, message: "Salon not found or inactive" });

@@ -21,13 +21,19 @@ import ToggleSwitch from "../extras/ToggleSwitch";
 import { SKEDISY_SALON_PORTAL_COPY as portalCopy } from "../../constants/skedisyPortalCopy";
 import SalonPaymentSettings from "./SalonPaymentSettings";
 import SalonSubscriptionBilling from "./SalonSubscriptionBilling";
+import SalonAccountDeletion from "./SalonAccountDeletion";
 
 export const AdminProfile = () => {
   const dispatch = useDispatch();
   const [type, setType] = useState(() => {
     try {
       const tab = new URLSearchParams(window.location.search).get("tab");
-      if (tab === "subscription" || tab === "password" || tab === "address") {
+      if (
+        tab === "subscription" ||
+        tab === "password" ||
+        tab === "address" ||
+        tab === "account"
+      ) {
         return tab;
       }
     } catch (_) {}
@@ -921,7 +927,21 @@ export const AdminProfile = () => {
               >
                 Abonnement
               </button>
+              <button
+                type="button"
+                className={`${
+                  type === "account" ? "activeBtn" : "disabledBtn"
+                } ms-3`}
+                onClick={() => setType("account")}
+              >
+                Compte
+              </button>
             </div>
+            {type === "account" && (
+              <div className="mt-3">
+                <SalonAccountDeletion />
+              </div>
+            )}
             {type === "subscription" && (
               <div className="mt-3">
                 <SalonSubscriptionBilling />

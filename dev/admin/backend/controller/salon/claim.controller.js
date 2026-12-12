@@ -980,11 +980,21 @@ exports.selfRegister = async (req, res) => {
     const utmSource = String(req.body?.utmSource || "").trim();
     const utmMedium = String(req.body?.utmMedium || "").trim();
     const utmCampaign = String(req.body?.utmCampaign || "").trim();
-    const partneroPartnerKey = String(
+    let partneroPartnerKey = String(
       req.body?.partneroPartnerKey || req.body?.partnerKey || ""
     )
       .trim()
       .slice(0, 120);
+    let affiliateCoupon = String(
+      req.body?.affiliateCoupon || req.body?.coupon || ""
+    )
+      .trim()
+      .slice(0, 80);
+    let partneroReferralUrl = String(
+      req.body?.partneroReferralUrl || req.body?.referralUrl || ""
+    )
+      .trim()
+      .slice(0, 500);
 
     const stripeCheckoutSessionId = String(
       req.body?.stripeCheckoutSessionId || req.body?.session_id || ""
@@ -1009,6 +1019,15 @@ exports.selfRegister = async (req, res) => {
         });
       }
       req.__onboardingPaid = paid;
+      if (!partneroPartnerKey && paid.partneroPartnerKey) {
+        partneroPartnerKey = String(paid.partneroPartnerKey).trim().slice(0, 120);
+      }
+      if (!affiliateCoupon && paid.coupon) {
+        affiliateCoupon = String(paid.coupon).trim().slice(0, 80);
+      }
+      if (!partneroReferralUrl && paid.partneroReferralUrl) {
+        partneroReferralUrl = String(paid.partneroReferralUrl).trim().slice(0, 500);
+      }
     } catch (payErr) {
       return res.status(200).json({
         status: false,
@@ -1200,6 +1219,8 @@ exports.selfRegister = async (req, res) => {
     salon.partnero = {
       partnerKey: partneroPartnerKey || "",
       customerKey,
+      coupon: affiliateCoupon || "",
+      referralUrl: partneroReferralUrl || "",
       signupAt: new Date(),
       signupSynced: false,
     };
@@ -1244,6 +1265,8 @@ exports.selfRegister = async (req, res) => {
         customerKey,
         email: salon.email,
         name: salon.name,
+        coupon: affiliateCoupon,
+        referralUrl: partneroReferralUrl,
       });
       partneroSynced = Boolean(sync?.ok);
       if (partneroSynced) {
@@ -1277,6 +1300,17 @@ exports.selfRegister = async (req, res) => {
       notifySalonCreated(salon);
     } catch (mailErr) {
       console.warn("[SelfRegister] welcome email:", mailErr.message);
+    }
+
+    try {
+      const demoRequest = require("../../services/demoRequest.service");
+      await demoRequest.markConverted({
+        email,
+        token: String(req.body?.inviteToken || "").trim(),
+        salonId: salon._id,
+      });
+    } catch (demoErr) {
+      console.warn("[SelfRegister] demo convert:", demoErr.message);
     }
 
     return res.status(200).json({

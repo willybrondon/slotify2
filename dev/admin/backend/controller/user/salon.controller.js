@@ -138,23 +138,29 @@ exports.getAll = async (req, res) => {
       }
     }
 
+    const {
+      publicSalonMatch,
+    } = require("../../services/salonAccountLifecycle.service");
     // Build query with search filter
-    let query = { isDelete: false, isActive: true };
+    let query = { ...publicSalonMatch() };
     if (search && search.trim() !== "") {
       const searchTerm = search.trim();
       
       // Enhanced search to include name, address, and city
       query = {
-        isDelete: false,
-        isActive: true,
-        $or: [
-          { name: { $regex: searchTerm, $options: "i" } },
-          { "addressDetails.addressLine1": { $regex: searchTerm, $options: "i" } },
-          { "addressDetails.landMark": { $regex: searchTerm, $options: "i" } },
-          { "addressDetails.city": { $regex: searchTerm, $options: "i" } },
-          { "addressDetails.state": { $regex: searchTerm, $options: "i" } },
-          { "addressDetails.country": { $regex: searchTerm, $options: "i" } }
-        ]
+        $and: [
+          publicSalonMatch(),
+          {
+            $or: [
+              { name: { $regex: searchTerm, $options: "i" } },
+              { "addressDetails.addressLine1": { $regex: searchTerm, $options: "i" } },
+              { "addressDetails.landMark": { $regex: searchTerm, $options: "i" } },
+              { "addressDetails.city": { $regex: searchTerm, $options: "i" } },
+              { "addressDetails.state": { $regex: searchTerm, $options: "i" } },
+              { "addressDetails.country": { $regex: searchTerm, $options: "i" } }
+            ],
+          },
+        ],
       };
       
       console.log("Salon API - Enhanced search query:", JSON.stringify(query, null, 2));
@@ -327,7 +333,10 @@ exports.salonData = async (req, res) => {
       isDelete: false,
     }).lean();
 
-    if (!salon) {
+    const {
+      isPubliclyVisible,
+    } = require("../../services/salonAccountLifecycle.service");
+    if (!salon || !isPubliclyVisible(salon)) {
       return res.status(404).send({
         status: false,
         message: "Salon Not Found",

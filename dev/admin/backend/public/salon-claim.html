@@ -1358,14 +1358,15 @@
                         || '';
                 } catch (e) { return ''; }
             }
-            /** Capture Partnero partner from URL / cookie / storage across 4 steps */
+            /** Personal link (?aff=KEY) and custom referral links (?aff=custom-code) are the same Partnero param. */
             function capturePartnerAttribution() {
                 var via = (
-                    urlParams.get('partnero')
+                    urlParams.get('aff')
                     || urlParams.get('via')
+                    || urlParams.get('partnero')
                     || urlParams.get('partner')
-                    || urlParams.get('aff')
                     || urlParams.get('ref')
+                    || urlParams.get('po')
                     || ''
                 ).trim();
                 var fromCookie = (getCookie('partnero_partner') || '').trim();
@@ -1374,13 +1375,50 @@
                 if (key) storePartnerKey(key);
                 return key;
             }
+            function captureReferralUrl() {
+                var fromCookie = (getCookie('referral_url') || '').trim();
+                var landing = '';
+                try { landing = window.location.href || ''; } catch (e) {}
+                var stored = '';
+                try { stored = sessionStorage.getItem('skedisy_partnero_referral_url') || ''; } catch (e2) {}
+                var url = fromCookie || stored || '';
+                if (!url && (urlParams.get('aff') || urlParams.get('via') || urlParams.get('ref'))) {
+                    url = landing;
+                }
+                if (url) {
+                    try { sessionStorage.setItem('skedisy_partnero_referral_url', url); } catch (e3) {}
+                }
+                return url;
+            }
+            function captureAffiliateCoupon() {
+                var code = (urlParams.get('coupon') || urlParams.get('promo') || '').trim();
+                if (code) {
+                    try {
+                        sessionStorage.setItem('skedisy_partnero_coupon', code);
+                        localStorage.setItem('skedisy_partnero_coupon', code);
+                    } catch (e) {}
+                }
+                try {
+                    return code || sessionStorage.getItem('skedisy_partnero_coupon')
+                        || localStorage.getItem('skedisy_partnero_coupon') || '';
+                } catch (e2) {
+                    return code;
+                }
+            }
             var partneroPartnerKey = capturePartnerAttribution();
-            // Re-read cookie shortly after PartneroJS loads
+            var affiliateCoupon = captureAffiliateCoupon();
+            var partneroReferralUrl = captureReferralUrl();
+            // Re-read PartneroJS cookies (custom referral keys resolve to the same affiliate)
             setTimeout(function () {
                 var again = (getCookie('partnero_partner') || '').trim();
                 if (again) {
                     storePartnerKey(again);
                     partneroPartnerKey = again;
+                }
+                var refUrl = (getCookie('referral_url') || '').trim();
+                if (refUrl) {
+                    partneroReferralUrl = refUrl;
+                    try { sessionStorage.setItem('skedisy_partnero_referral_url', refUrl); } catch (e) {}
                 }
             }, 1200);
 
@@ -1530,7 +1568,7 @@
                 experience: '', acquisition: '', agenda: '', platforms: [], clarity: '',
                 salonHandle: '', dream: '', blocker: '', time: '',
                 packId: '3m', score: 0, skipped: false, paid: false, stripeSessionId: '',
-                checkoutEmail: ''
+                checkoutEmail: '', inviteToken: ''
             };
             var draftMeta = { phase: 'marketing', mktStep: 0, regStep: 1 };
             var restoringDraft = false;
@@ -2067,6 +2105,7 @@
             }
 
             function goMkt(n) {
+                if (quiz.inviteToken && n < 14) n = 14;
                 draftMeta.phase = 'marketing';
                 draftMeta.mktStep = n;
                 if (!restoringDraft) persistDraft();
@@ -2094,7 +2133,10 @@
                 if (bar) bar.style.width = Math.round((n / MKT_MAX) * 100) + '%';
                 hideError();
                 var backBtn = document.getElementById('onboardingBack');
-                if (backBtn) backBtn.style.visibility = n === 0 ? 'hidden' : 'visible';
+                if (backBtn) {
+                    if (quiz.inviteToken && n === 14) backBtn.style.visibility = 'hidden';
+                    else backBtn.style.visibility = n === 0 ? 'hidden' : 'visible';
+                }
                 if (n === 7) {
                     document.getElementById('mktAnalyzing').style.display = 'block';
                     document.getElementById('mktDiagReady').style.display = 'none';
@@ -2153,13 +2195,21 @@
                 hideError();
                 setLoading(true);
                 try {
+                    var checkoutBody = { packId: packId, email: email };
+                    if (quiz.inviteToken) checkoutBody.inviteToken = quiz.inviteToken;
+                    partneroPartnerKey = partneroPartnerKey || capturePartnerAttribution();
+                    affiliateCoupon = affiliateCoupon || captureAffiliateCoupon();
+                    partneroReferralUrl = partneroReferralUrl || captureReferralUrl();
+                    if (partneroPartnerKey) checkoutBody.partneroPartnerKey = partneroPartnerKey;
+                    if (affiliateCoupon) checkoutBody.coupon = affiliateCoupon;
+                    if (partneroReferralUrl) checkoutBody.partneroReferralUrl = partneroReferralUrl;
                     var result = await postRequest(
                         [
                             '/api/public/salon/onboarding-checkout',
                             '/salon/onboarding-checkout',
                             '/api/salon/onboarding-checkout'
                         ],
-                        { packId: packId, email: email },
+                        checkoutBody,
                         false
                     );
                     if (!result.data || result.data.status !== true || !result.data.data || !result.data.data.checkoutUrl) {
@@ -2188,11 +2238,43 @@
                         quiz.stripeSessionId = data.data.sessionId || id;
                         if (data.data.packId) quiz.packId = data.data.packId;
                         if (data.data.email) quiz.checkoutEmail = data.data.email;
+                        if (data.data.inviteToken) quiz.inviteToken = data.data.inviteToken;
                         persistQuiz();
                         return true;
                     }
                 } catch (e) {}
                 return false;
+            }
+
+            async function loadDemoInvite(token) {
+                var raw = String(token || '').trim();
+                if (!raw) return false;
+                try {
+                    var response = await fetch(
+                        baseURL + '/api/public/salon/demo-invite/' + encodeURIComponent(raw),
+                        { headers: { Accept: 'application/json' } }
+                    );
+                    var data = await response.json();
+                    if (!data || !data.status || !data.data || !data.data.email) return false;
+                    quiz.inviteToken = raw;
+                    quiz.checkoutEmail = data.data.email;
+                    quiz.skipped = true;
+                    if (!quiz.packId) quiz.packId = '1m';
+                    persistQuiz();
+                    document.body.classList.add('demo-invite-mode');
+                    var mailEl = document.getElementById('mktCheckoutEmail');
+                    if (mailEl) {
+                        mailEl.value = quiz.checkoutEmail;
+                        mailEl.readOnly = true;
+                    }
+                    var emailEl = document.getElementById('email');
+                    if (emailEl && !emailEl.value) emailEl.value = quiz.checkoutEmail;
+                    var hint = document.getElementById('mktPayHint');
+                    if (hint) hint.textContent = 'Après paiement, tu crées ton salon — sans questionnaire.';
+                    return true;
+                } catch (e) {
+                    return false;
+                }
             }
 
             function resumeOnboardingFromDraft() {
@@ -2774,9 +2856,18 @@
                     return;
                 }
                 formData.append('stripeCheckoutSessionId', quiz.stripeSessionId);
+                if (quiz.inviteToken) formData.append('inviteToken', quiz.inviteToken);
                 partneroPartnerKey = partneroPartnerKey || capturePartnerAttribution();
                 if (partneroPartnerKey) {
                     formData.append('partneroPartnerKey', partneroPartnerKey);
+                }
+                affiliateCoupon = affiliateCoupon || captureAffiliateCoupon();
+                if (affiliateCoupon) {
+                    formData.append('coupon', affiliateCoupon);
+                }
+                partneroReferralUrl = partneroReferralUrl || captureReferralUrl();
+                if (partneroReferralUrl) {
+                    formData.append('partneroReferralUrl', partneroReferralUrl);
                 }
                 try {
                     formData.append('onboardingQuiz', JSON.stringify(quiz));
@@ -2912,6 +3003,8 @@
                 var params = new URLSearchParams(window.location.search || '');
                 var billing = params.get('billing') || '';
                 var sessionId = params.get('session_id') || '';
+                var inviteTok = params.get('invite') || quiz.inviteToken || '';
+                if (inviteTok) await loadDemoInvite(inviteTok);
                 if (billing === 'success' && sessionId) {
                     setLoading(true);
                     var ok = await verifyPaidSession(sessionId);
@@ -2921,8 +3014,10 @@
                         successEl.textContent = 'Paiement confirmé — configure ton salon.';
                         successEl.style.display = 'block';
                         try {
-                            var clean = location.pathname;
-                            window.history.replaceState({}, '', clean);
+                            var keepInvite = quiz.inviteToken
+                                ? ('?invite=' + encodeURIComponent(quiz.inviteToken))
+                                : '';
+                            window.history.replaceState({}, '', location.pathname + keepInvite);
                         } catch (e) {}
                         startRegisterFlow({ step: 1 });
                         return;
@@ -2934,8 +3029,16 @@
                 if (billing === 'cancelled') {
                     showError('Paiement annulé. Choisis ton abonnement pour continuer.');
                     try {
-                        window.history.replaceState({}, '', location.pathname);
+                        var keepInv = quiz.inviteToken
+                            ? ('?invite=' + encodeURIComponent(quiz.inviteToken))
+                            : '';
+                        window.history.replaceState({}, '', location.pathname + keepInv);
                     } catch (e2) {}
+                    document.getElementById('marketingMode').style.display = 'block';
+                    goMkt(14);
+                    return;
+                }
+                if (quiz.inviteToken) {
                     document.getElementById('marketingMode').style.display = 'block';
                     goMkt(14);
                     return;

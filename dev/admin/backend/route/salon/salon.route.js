@@ -10,6 +10,7 @@ const checkAccessWithSecretKey = require("../../middleware/checkAccess");
 const salonController = require("../../controller/salon/salon.controller");
 const claimController = require("../../controller/salon/claim.controller");
 const subscriptionBillingController = require("../../controller/salon/subscriptionBilling.controller");
+const accountDeletionController = require("../../controller/salon/accountDeletion.controller");
 const salon = require("../../middleware/salon");
 
 route.post("/login", checkAccessWithSecretKey(), salonController.login);
@@ -77,6 +78,36 @@ route.post(
   checkAccessWithSecretKey(),
   salon,
   subscriptionBillingController.createBillingPortal
+);
+route.get(
+  "/account/deletion",
+  checkAccessWithSecretKey(),
+  salon,
+  accountDeletionController.getStatus
+);
+route.post(
+  "/account/deletion",
+  checkAccessWithSecretKey(),
+  salon,
+  accountDeletionController.requestDeletion
+);
+route.post(
+  "/subscription/cancel",
+  checkAccessWithSecretKey(),
+  salon,
+  accountDeletionController.cancelSubscription
+);
+route.post(
+  "/account/suspend",
+  checkAccessWithSecretKey(),
+  salon,
+  accountDeletionController.suspendSalon
+);
+route.post(
+  "/account/resume",
+  checkAccessWithSecretKey(),
+  salon,
+  accountDeletionController.resumeSalon
 );
 route.get("/createMTNMomoPaymentRequest", checkAccessWithSecretKey(), salon, salonController.createMTNMomoPaymentRequest);
 route.get("/checkMTNMomoPaymentStatus", checkAccessWithSecretKey(), salon, salonController.checkMTNMomoPaymentStatus);

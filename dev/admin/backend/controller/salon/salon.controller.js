@@ -14,6 +14,19 @@ const { deleteFile } = require("../../middleware/deleteFile");
 const moment = require("moment");
 const mongoose = require("mongoose");
 
+function denyIfAccountLocked(res, salon) {
+  const { canMutateBusiness } = require("../../services/salonAccountLifecycle.service");
+  if (!canMutateBusiness(salon)) {
+    res.status(200).send({
+      status: false,
+      message:
+        "Compte en cours de suppression : cette action n'est plus disponible. Vous pouvez encore consulter vos réservations et factures.",
+    });
+    return true;
+  }
+  return false;
+}
+
 exports.login = async (req, res) => {
   try {
     if (!req.body.email || !req.body.password) {
@@ -26,6 +39,18 @@ exports.login = async (req, res) => {
       console.log(`[Salon Login] Salon not found or deleted: ${req.body.email.trim()}`);
       return res.status(200).send({ status: false, message: "Salon Not Found! Contact Admin!" });
     }
+
+    const {
+      isAccountClosed,
+      accountStatus,
+    } = require("../../services/salonAccountLifecycle.service");
+    if (isAccountClosed(salon)) {
+      return res.status(200).send({
+        status: false,
+        message: "Ce compte salon a été définitivement clôturé.",
+      });
+    }
+    req.__salonAccountStatus = accountStatus(salon);
 
     // Check password
     if (req.body.password != salon.password) {
@@ -78,6 +103,7 @@ exports.login = async (req, res) => {
       message: "Salon Login Successfully!!",
       token,
       apiKey: process.env.secretKey || "",
+      accountStatus: req.__salonAccountStatus || "ACTIVE",
     });
   } catch (error) {
     console.log(error);
@@ -93,6 +119,12 @@ exports.profile = async (req, res) => {
     const salon = await Salon.findById(req.salon._id).populate("serviceIds.id");
     if (!salon) {
       return res.status(200).json({ status: false, message: "Salon does not Exist" });
+    }
+    try {
+      const billing = require("../../services/subscriptionBilling.service");
+      await billing.backfillPaidInvoicesForSalon(salon);
+    } catch (affErr) {
+      console.warn("[salon.profile] affiliate backfill:", affErr.message);
     }
 
     return res.status(200).json({ status: true, message: "success", salon });
@@ -366,6 +398,7 @@ exports.addServices = async (req, res) => {
     if (!salon) {
       return res.status(200).send({ status: false, message: "Salon not found" });
     }
+    if (denyIfAccountLocked(res, salon)) return;
 
     const existingService = salon.serviceIds.find((s) => String(s.id._id) === String(serviceId));
 
@@ -615,6 +648,7 @@ exports.updateSalonTime = async (req, res) => {
     if (!salon) {
       return res.status(200).json({ status: false, message: "Salon does not found" });
     }
+    if (denyIfAccountLocked(res, salon)) return;
 
     const salonDay = salon.salonTime.find((time) => time.day === req.query.day);
     const convertTo24HourFormat = (time) => moment(time, ["hh:mm A"]).format("HH:mm");

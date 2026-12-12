@@ -151,7 +151,8 @@ async function resolveSalonSubscription(salon) {
   const entitled =
     status === "active" ||
     status === "trialing" ||
-    (plan?.tier === "free" && (status === "none" || status === "active"));
+    status === "cancel_at_period_end" ||
+    status === "past_due";
 
   return {
     plan,

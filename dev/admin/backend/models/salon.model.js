@@ -49,7 +49,16 @@ const salonSchema = new mongoose.Schema(
       packId: { type: String, default: "" },
       status: {
         type: String,
-        enum: ["none", "trialing", "active", "past_due", "canceled", "unpaid"],
+        enum: [
+          "none",
+          "trialing",
+          "active",
+          "cancel_at_period_end",
+          "past_due",
+          "canceled",
+          "unpaid",
+          "refunded",
+        ],
         default: "none",
       },
       stripeCustomerId: { type: String, default: "" },
@@ -81,6 +90,54 @@ const salonSchema = new mongoose.Schema(
     },
     isActive: { type: Boolean, default: true },
     isDelete: { type: Boolean, default: false },
+    /**
+     * Account closure lifecycle — separate from SaaS subscription.status.
+     * ACTIVE → DELETION_REQUESTED → SUSPENDED → CLOSURE_PENDING → READY_TO_CLOSE → CLOSED
+     */
+    accountLifecycle: {
+      status: {
+        type: String,
+        enum: [
+          "ACTIVE",
+          "DELETION_REQUESTED",
+          "SUSPENDED",
+          "SUBSCRIPTION_CANCELLED",
+          "CLOSURE_PENDING",
+          "READY_TO_CLOSE",
+          "CLOSED",
+        ],
+        default: "ACTIVE",
+      },
+      requestedAt: { type: Date, default: null },
+      suspendedAt: { type: Date, default: null },
+      subscriptionCancelledAt: { type: Date, default: null },
+      closurePendingAt: { type: Date, default: null },
+      readyToCloseAt: { type: Date, default: null },
+      closedAt: { type: Date, default: null },
+      paidUntil: { type: Date, default: null },
+      accessUntil: { type: Date, default: null },
+      cancelMode: {
+        type: String,
+        enum: ["cancel_at_period_end", "immediate", "none"],
+        default: "none",
+      },
+      stripeConnectKept: { type: Boolean, default: true },
+      profilePausedForBilling: { type: Boolean, default: false },
+      suspendReason: {
+        type: String,
+        enum: ["none", "manual", "subscription_expired", "deletion"],
+        default: "none",
+      },
+      note: { type: String, default: "" },
+      history: [
+        {
+          status: { type: String },
+          at: { type: Date },
+          by: { type: String, default: "system" },
+          detail: { type: String, default: "" },
+        },
+      ],
+    },
     isClaimed: { type: Boolean, default: false }, // For opt-in onboarding strategy
     claimToken: { type: String, default: "" }, // Token for salon to claim their profile
     source: { type: String, default: "" }, // Source of salon data (pagesjaunes, google_places, etc.)
@@ -97,6 +154,8 @@ const salonSchema = new mongoose.Schema(
     partnero: {
       partnerKey: { type: String, default: "" },
       customerKey: { type: String, default: "" },
+      coupon: { type: String, default: "" },
+      referralUrl: { type: String, default: "" },
       signupAt: { type: Date, default: null },
       signupSynced: { type: Boolean, default: false },
       /** Sales synced to Partnero via Skedisy API (invoice keys) */

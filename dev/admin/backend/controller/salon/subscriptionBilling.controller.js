@@ -27,6 +27,11 @@ exports.getSubscriptionStatus = async (req, res) => {
     if (!salon) {
       return res.status(200).json({ status: false, message: "Salon introuvable" });
     }
+    try {
+      await billing.backfillPaidInvoicesForSalon(salon);
+    } catch (affErr) {
+      console.warn("[subscriptionStatus] affiliate backfill:", affErr.message);
+    }
     const resolved = await resolveSalonSubscription(salon);
     const plans = await SubscriptionPlan.find({ isActive: true })
       .sort({ sortOrder: 1 })
@@ -43,6 +48,9 @@ exports.getSubscriptionStatus = async (req, res) => {
           cancelAtPeriodEnd: Boolean(salon.subscription?.cancelAtPeriodEnd),
           stripeSubscriptionId: salon.subscription?.stripeSubscriptionId || "",
         },
+        accountLifecycle: require("../../services/salonAccountLifecycle.service").summarize(
+          salon
+        ),
         features: resolved?.features || [],
         partnero: {
           attributed: Boolean(salon.partnero?.partnerKey),
@@ -132,6 +140,14 @@ exports.createCheckout = async (req, res) => {
     if (!salon) {
       return res.status(200).json({ status: false, message: "Salon introuvable" });
     }
+    const { canMutateBusiness } = require("../../services/salonAccountLifecycle.service");
+    if (!canMutateBusiness(salon)) {
+      return res.status(200).json({
+        status: false,
+        message:
+          "Compte en cours de suppression : vous ne pouvez plus souscrire ni changer d'abonnement. La résiliation d'abonnement seule n'empêche pas un nouveau paiement.",
+      });
+    }
 
     const result = await billing.chooseOrChangePlan(salon, {
       planId,
@@ -167,10 +183,28 @@ exports.createOnboardingCheckout = async (req, res) => {
       .toLowerCase()
       .trim();
     const email = String(req.body?.email || "").trim().toLowerCase();
+    const inviteToken = String(req.body?.inviteToken || "").trim();
+    const partnerKey = String(
+      req.body?.partneroPartnerKey ||
+        req.body?.partnerKey ||
+        req.body?.aff ||
+        ""
+    ).trim();
+    const coupon = String(req.body?.coupon || req.body?.couponCode || "").trim();
+    const referralUrl = String(
+      req.body?.partneroReferralUrl || req.body?.referralUrl || ""
+    ).trim();
     if (!packId) {
       return res.status(200).json({ status: false, message: "packId requis" });
     }
-    const result = await billing.createOnboardingCheckout({ packId, email });
+    const result = await billing.createOnboardingCheckout({
+      packId,
+      email,
+      inviteToken,
+      partnerKey,
+      coupon,
+      referralUrl,
+    });
     return res.status(200).json({
       status: true,
       message: "Checkout créé",

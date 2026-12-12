@@ -266,6 +266,17 @@ app.get(
   ["/request-adding-salon.html", "/request-adding-salon"],
   (req, res) => res.redirect(302, "/salon/rejoindre")
 );
+// Partnero “Link” structure: /aff/TOKEN or /a/TOKEN → same as ?aff=TOKEN
+app.get(["/aff/:token", "/a/:token"], (req, res) => {
+  const token = String(req.params.token || "").trim();
+  const q = new URLSearchParams();
+  Object.entries(req.query || {}).forEach(([k, v]) => {
+    if (v == null) return;
+    q.set(k, Array.isArray(v) ? v[0] : String(v));
+  });
+  if (token) q.set("aff", token);
+  res.redirect(302, `/salon/rejoindre?${q.toString()}`);
+});
 // Pages légales — servir le fichier directement (évite boucle /cookies/ ↔ /cookies.html avec nginx/static)
 const serveSalonportalLegalPage = (indexRelPath, flatRelPath) => (req, res) => {
   const indexPath = path.join(salonportalPath, indexRelPath);
@@ -407,6 +418,7 @@ app.post(
 );
 
 const subscriptionBillingPublic = require("./controller/salon/subscriptionBilling.controller");
+const demoRequestService = require("./services/demoRequest.service");
 app.post(
   [
     "/salon/onboarding-checkout",
@@ -414,6 +426,26 @@ app.post(
     "/api/public/salon/onboarding-checkout",
   ],
   subscriptionBillingPublic.createOnboardingCheckout
+);
+app.get(
+  [
+    "/api/public/salon/demo-invite/:token",
+    "/salon/demo-invite/:token",
+  ],
+  async function (req, res) {
+    try {
+      const invite = await demoRequestService.getInviteByToken(req.params.token);
+      if (!invite || invite.invalid) {
+        return res.status(200).json({ status: false, message: "Invitation introuvable." });
+      }
+      if (invite.expired) {
+        return res.status(200).json({ status: false, message: "Ce lien a expiré." });
+      }
+      return res.status(200).json({ status: true, data: invite });
+    } catch (error) {
+      return res.status(200).json({ status: false, message: error.message });
+    }
+  }
 );
 app.get(
   [
@@ -1012,6 +1044,18 @@ cron.schedule("*/15 * * * *", async () => {
 });
 
 // Protective-style rebooking nudges (StyleSeat-inspired) — daily 09:00
+cron.schedule("15 2 * * *", async () => {
+  try {
+    const lifecycle = require("./services/salonAccountLifecycle.service");
+    const result = await lifecycle.expireEndedCancelAtPeriodEnd();
+    console.log(
+      `[Billing expire] scanned=${result.scanned} expired=${result.expired}`
+    );
+  } catch (error) {
+    console.error("[Billing expire] failed:", error);
+  }
+});
+
 cron.schedule("0 9 * * *", async () => {
   try {
     console.log("[Rebook Cron] Starting due rebook reminders…");
@@ -1027,34 +1071,27 @@ cron.schedule("0 9 * * *", async () => {
 app.use("/storage", express.static(path.join(__dirname, "storage")));
 app.use("/salonpanel/storage", express.static(path.join(__dirname, "storage")));
 
-// Demo request email endpoint
-app.post("/api/send-demo-request", express.json(), async (req, res) => {
-  const { name, phone, email, salonType } = req.body;
-  if (!name || !phone || !email) {
-    return res.status(400).json({ success: false, error: "Missing required fields." });
-  }
-
+async function handlePublicDemoRequest(req, res) {
   try {
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: process.env.DEMO_MAIL_USER || "your_email@gmail.com",
-        pass: process.env.DEMO_MAIL_PASS || "your_email_password",
-      },
-    });
-
-    await transporter.sendMail({
-      from: process.env.DEMO_MAIL_USER || "your_email@gmail.com",
-      to: "support@skedisy.com",
-      subject: "New Salon Demo Request",
-      text: `Name: ${name}\nPhone: ${phone}\nEmail: ${email}\nSalon Type: ${salonType || ""}`,
-    });
-
-    return res.json({ success: true });
+    const email = String(req.body?.email || "").trim();
+    const result = await demoRequestService.createPublicRequest(
+      email,
+      req.body?.source || "professionnel"
+    );
+    return res.json({ success: true, status: true, data: result });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    const code = err.statusCode === 400 ? 400 : 500;
+    return res.status(code).json({
+      success: false,
+      status: false,
+      error: err.message,
+      message: err.message,
+    });
   }
-});
+}
+
+app.post("/api/send-demo-request", express.json(), handlePublicDemoRequest);
+app.post("/api/public/demo-request", express.json(), handlePublicDemoRequest);
 
 // Serve static files for admin dashboard at /admin/ path
 app.use("/admin", express.static(path.join(__dirname, "public")));

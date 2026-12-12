@@ -35,6 +35,7 @@ const teamSchedule = require("./teamSchedule.route");
 const subscriptionPlan = require("./subscriptionPlan.route");
 const blogAdmin = require("./blogAdmin.route");
 const blogPost = require("./blogPost.route");
+const demoRequest = require("./demoRequest.route");
 
 route.use("/address", address);
 route.use("/login", login);
@@ -68,5 +69,6 @@ route.use("/expertWithdrawRequest", adminMiddleware, expertWithdrawRequest);
 route.use("/salonWithdrawRequest", adminMiddleware, salonWithdrawRequest);
 route.use("/blogAdmin", adminMiddleware, blogAdmin);
 route.use("/blogPost", adminMiddleware, blogPost);
+route.use("/demoRequest", adminMiddleware, demoRequest);
 
 module.exports = route;

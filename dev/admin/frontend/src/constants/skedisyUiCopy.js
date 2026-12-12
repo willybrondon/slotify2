@@ -32,6 +32,7 @@ export const SKEDISY_ADMIN_UI = {
     expertEarnings: "Gains pros",
     coupon: "Codes promo",
     subscriptions: "Abonnements SaaS",
+    demoRequests: "Demandes démo",
     blogAuthors: "Auteurs blog",
     blogPosts: "Articles blog",
     salonPayment: "Paiements salons",

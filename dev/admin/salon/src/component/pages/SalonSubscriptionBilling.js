@@ -103,6 +103,7 @@ const SalonSubscriptionBilling = () => {
   }, [load, navigate]);
 
   const sub = data?.subscription || {};
+  const life = data?.accountLifecycle || {};
   const packs = data?.billingPacks?.length ? data.billingPacks : FALLBACK_PACKS;
   const checkoutPlanId = data?.checkoutPlanId || "premium";
   const currentPackId = sub.packId || "";
@@ -120,7 +121,9 @@ const SalonSubscriptionBilling = () => {
   const isSelectedCurrent =
     Boolean(currentPackId) &&
     selectedPackId === currentPackId &&
-    ["active", "trialing"].includes(String(sub.status || ""));
+    ["active", "trialing", "cancel_at_period_end"].includes(
+      String(sub.status || "")
+    );
 
   const ctaLabel = useMemo(() => {
     if (busy) return "Traitement…";
@@ -161,6 +164,34 @@ const SalonSubscriptionBilling = () => {
       setError(res?.message || "Impossible d'activer ce plan");
     } catch (e) {
       setError(e?.message || "Erreur checkout");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelRenewal = async () => {
+    if (
+      !window.confirm(
+        "Désactiver le renouvellement automatique ? Votre compte et votre profil restent actifs jusqu’à la fin de la période déjà payée. Stripe Connect n’est pas fermé."
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiInstanceFetch.post("salon/subscription/cancel", {});
+      if (res?.status) {
+        setNotice(
+          res.message ||
+            "Renouvellement désactivé. Le compte n’est pas supprimé."
+        );
+        await load();
+        return;
+      }
+      setError(res?.message || "Impossible d’annuler l’abonnement");
+    } catch (e) {
+      setError(e?.message || "Erreur résiliation");
     } finally {
       setBusy(false);
     }
@@ -223,20 +254,51 @@ const SalonSubscriptionBilling = () => {
             </p>
           ) : null}
         </div>
-        {sub.stripeSubscriptionId ? (
-          <button
-            type="button"
-            className="ssb-link-btn"
-            onClick={openPortal}
-            disabled={busy}
-          >
-            Gérer / factures
-          </button>
-        ) : null}
+        <div>
+          {sub.stripeSubscriptionId ? (
+            <button
+              type="button"
+              className="ssb-link-btn"
+              onClick={openPortal}
+              disabled={busy}
+            >
+              Gérer / factures
+            </button>
+          ) : null}
+          {["active", "trialing", "past_due"].includes(String(sub.status || "")) &&
+          !life.cancelAtPeriodEnd ? (
+            <button
+              type="button"
+              className="ssb-link-btn"
+              onClick={cancelRenewal}
+              disabled={busy}
+              style={{ marginLeft: 8 }}
+            >
+              Annuler mon abonnement
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {notice ? <div className="ssb-alert ssb-alert-ok">{notice}</div> : null}
       {error ? <div className="ssb-alert ssb-alert-warn">{error}</div> : null}
+
+      {life.profilePausedForBilling ? (
+        <div className="ssb-alert ssb-alert-warn">
+          Abonnement terminé : votre profil public est masqué. Reprenez un pack
+          ci-dessous pour le réafficher. Votre compte et Stripe Connect restent
+          ouverts.
+        </div>
+      ) : null}
+      {life.cancelAtPeriodEnd && !life.profilePausedForBilling ? (
+        <div className="ssb-alert ssb-alert-ok">
+          Renouvellement désactivé. Compte et profil actifs jusqu’au{" "}
+          {sub.currentPeriodEnd
+            ? new Date(sub.currentPeriodEnd).toLocaleDateString("fr-FR")
+            : "la fin de la période payée"}
+          .
+        </div>
+      ) : null}
 
       <h3 className="ssb-title">Choisis ton plan</h3>
 

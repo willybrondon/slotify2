@@ -31,6 +31,7 @@ import couponSlice from "./slice/couponSlice";
 import teamScheduleSlice from "./slice/teamScheduleSlice";
 import subscriptionSlice from "./slice/subscriptionSlice";
 import blogSlice from "./slice/blogSlice";
+import demoRequestSlice from "./slice/demoRequestSlice";
 
 const persistConfig = {
   key: 'root',
@@ -72,6 +73,7 @@ const store = configureStore({
     teamSchedule: teamScheduleSlice,
     subscription: subscriptionSlice,
     blog: blogSlice,
+    demoRequest: demoRequestSlice,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({
