@@ -244,11 +244,13 @@ async function createReferredCustomer({
   const apiKey = String(process.env.PARTNERO_API_KEY || "").trim();
   const key = String(customerKey || "").trim();
   if (!apiKey || !key) {
-    return {
-      ok: false,
-      skipped: true,
-      reason: !apiKey ? "no_api_key" : "no_customer_key",
-    };
+    const reason = !apiKey ? "no_api_key" : "no_customer_key";
+    if (reason === "no_api_key") {
+      console.warn(
+        "[partnero] signup skipped: PARTNERO_API_KEY missing in backend .env"
+      );
+    }
+    return { ok: false, skipped: true, reason };
   }
 
   const partner = await resolvePartnerKey(partnerKey);

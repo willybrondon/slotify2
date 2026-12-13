@@ -1299,6 +1299,14 @@ app.use((req, res) => {
 
 app.listen(port, () => {
   console.log(`magic happen on ${port}`);
+  const partneroBoot = require("./services/partnero.service");
+  if (partneroBoot.hasApiKey()) {
+    console.log("[Partnero] ✓ PARTNERO_API_KEY set (signups + commissions API)");
+  } else {
+    console.warn(
+      "[Partnero] ⚠ PARTNERO_API_KEY missing — clicks only unless Stripe Checkout client_reference_id is set"
+    );
+  }
   
   // Check SMS/Twilio configuration on startup
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER) {

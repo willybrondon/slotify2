@@ -541,13 +541,25 @@ async function recordAffiliateSale(salon, {
   return result;
 }
 
+function isLikelyMongoId(value) {
+  return /^[a-fA-F0-9]{24}$/.test(String(value || "").trim());
+}
+
 function partnerKeyFromStripeObject(obj) {
-  return String(
+  const details = obj?.subscription_details?.metadata || {};
+  const fromMeta = String(
     obj?.metadata?.partneroPartnerKey ||
       obj?.metadata?.partner_key ||
+      details.partneroPartnerKey ||
+      details.partner_key ||
       obj?.subscription_details?.metadata?.partneroPartnerKey ||
+      obj?.subscription_details?.metadata?.partner_key ||
       ""
   ).trim();
+  if (fromMeta) return fromMeta;
+  const ref = String(obj?.client_reference_id || "").trim();
+  if (ref && !isLikelyMongoId(ref)) return ref;
+  return "";
 }
 
 async function rememberPendingAffiliateSale({
@@ -1022,6 +1034,10 @@ async function attachOnboardingCheckoutToSalon(salon, sessionId) {
           packId: verified.packId,
           type: "saas_subscription",
           partneroPartnerKey: verified.partneroPartnerKey || salon.partnero?.partnerKey || "",
+          partner_key: verified.partneroPartnerKey || salon.partnero?.partnerKey || "",
+          customer_key:
+            partnero.customerKeyFromEmail(salon.email) ||
+            String(salon.partnero?.customerKey || ""),
           coupon: verified.coupon || salon.partnero?.coupon || "",
           partneroReferralUrl: verified.partneroReferralUrl || salon.partnero?.referralUrl || "",
         },
@@ -1052,7 +1068,7 @@ async function handleCheckoutSessionCompleted(session) {
 
   const salon =
     (await findSalonFromStripeObject(session)) ||
-    (session.client_reference_id
+    (session.client_reference_id && isLikelyMongoId(session.client_reference_id)
       ? await Salon.findById(session.client_reference_id)
       : null);
   if (!salon) {
