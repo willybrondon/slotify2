@@ -277,12 +277,12 @@ OLLAMA_MODEL=$OLLAMA_MODEL
 # Stripe Connect webhook (signing secret from Stripe Dashboard → Webhooks)
 STRIPE_CONNECT_WEBHOOK_SECRET=$STRIPE_CONNECT_WEBHOOK_SECRET
 
-# Partnero (Ambassadeurs) — API key: Partnero → Integration → API
+# Partnero (Ambassadeurs) — VPS is always /home/admin from repo dev/admin
 PARTNERO_PROGRAM_ID=${PARTNERO_PROGRAM_ID:-NOZ0WL16}
-PARTNERO_API_KEY=$PARTNERO_API_KEY
+PARTNERO_API_KEY="${PARTNERO_API_KEY}"
 
 #Server URL
-baseURL = https://$app_domain/ #https://${public_ip}:5000/
+baseURL=https://$app_domain/
 
 #Secret key for API
 secretKey = ${shared_secret_key}
@@ -291,6 +291,11 @@ secretKey = ${shared_secret_key}
 MONGODB_CONNECTION_STRING = mongodb://admin:dbadmin123@${public_ip}:27017/${mongodbUser_name}
 EOF
 cd /home/admin/backend || exit
+if grep -q '^PARTNERO_API_KEY=.\+' .env; then
+  echo "[Partnero] API key present in /home/admin/backend/.env"
+else
+  echo "[Partnero] WARNING: PARTNERO_API_KEY empty — clicks only, no signups/commissions"
+fi
 # Avoid "Script already launched" — restart if present, else start
 if pm2 describe backend >/dev/null 2>&1; then
   pm2 restart backend --update-env --interpreter "$(which node)"

@@ -1119,15 +1119,17 @@
             <div class="panel" id="mkt14">
                 <h3 style="color:var(--sk-black);text-align:center;margin-bottom:4px;">Choisis ton abonnement</h3>
                 <p class="hint" style="text-align:center;margin-bottom:8px;">Même structure « plan » — c’est ton abonnement Skedisy. Paiement Stripe, puis tu crées ton salon.</p>
+            <form id="mktPayForm" action="#" method="post">
             <div class="form-group">
                     <label for="mktCheckoutEmail">E-mail pour la facture Stripe</label>
-                    <input type="email" id="mktCheckoutEmail" placeholder="salon@email.com" autocomplete="email">
+                    <input type="email" id="mktCheckoutEmail" name="email" placeholder="salon@email.com" autocomplete="email" required>
                 </div>
                 <div class="pack-list" id="mktPackList"></div>
                 <p class="legal-soft" id="mktPackLegal">
                     Le prix réduit s’applique à ton premier abonnement. Ton abonnement sera automatiquement renouvelé au prix plein de <strong>74,97 €</strong> à la fin de la période d’abonnement choisie, jusqu’à annulation dans ton compte.
                 </p>
-                <button type="button" class="btn" id="mktPayBtn">Payer et créer mon salon</button>
+                <button type="submit" class="btn" id="mktPayBtn">Payer et créer mon salon</button>
+            </form>
                 <p class="hint" id="mktPayHint" style="text-align:center;margin-top:8px;">Après paiement, tu configures ta vitrine salon.</p>
                 <div class="secure-row">
                     <div class="title">Paiement sécurisé · Stripe</div>
@@ -1464,32 +1466,20 @@
                     storePartnerKey(again);
                     partneroPartnerKey = again;
                 }
-                var refUrl = (getCookie('referral_url') || '').trim();
-                if (refUrl) {
-                    partneroReferralUrl = refUrl;
-                    try { sessionStorage.setItem('skedisy_partnero_referral_url', refUrl); } catch (e) {}
-                }
             }, 1200);
 
             function trackPartneroSignup(email, name) {
                 var mail = String(email || '').trim().toLowerCase();
                 if (!mail || mail.indexOf('@') < 0) return;
                 if (typeof po !== 'function') return;
-                var data = {
-                    key: mail,
-                    email: mail,
-                    name: String(name || mail.split('@')[0] || '').slice(0, 100)
-                };
-                var payload = { data: data };
-                if (partneroPartnerKey) {
-                    data.partner = { key: partneroPartnerKey };
-                }
-                partneroReferralUrl = partneroReferralUrl || captureReferralUrl();
-                if (partneroReferralUrl) {
-                    payload.options = { referral_url: partneroReferralUrl };
-                }
                 try {
-                    po('customers', 'signup', payload);
+                    po('customers', 'signup', {
+                        data: {
+                            key: mail,
+                            email: mail,
+                            name: String(name || mail.split('@')[0] || '').slice(0, 100)
+                        }
+                    });
                 } catch (e) { /* ignore */ }
             }
             function trackPartneroSale(sale) {
@@ -1542,6 +1532,7 @@
                     try {
                         var opts = {
                             method: 'POST',
+                            credentials: 'same-origin',
                             headers: { 'Accept': 'application/json' },
                             body: null
                         };
@@ -2269,11 +2260,12 @@
                 setLoading(true);
                 try {
                     await waitForPartneroPartner(2800);
+                    trackPartneroSignup(email);
                     var checkoutBody = { packId: packId, email: email };
                     if (quiz.inviteToken) checkoutBody.inviteToken = quiz.inviteToken;
                     partneroPartnerKey = (getCookie('partnero_partner') || '').trim() || capturePartnerAttribution();
                     affiliateCoupon = affiliateCoupon || captureAffiliateCoupon();
-                    partneroReferralUrl = captureReferralUrl();
+                    partneroReferralUrl = (getCookie('referral_url') || '').trim() || captureReferralUrl();
                     var affParam = readAffParam();
                     if (partneroPartnerKey) checkoutBody.partneroPartnerKey = partneroPartnerKey;
                     if (affParam) checkoutBody.partneroAff = affParam;
@@ -2292,8 +2284,7 @@
                         throw new Error((result.data && result.data.message) || 'Checkout indisponible');
                     }
                     trackEvent('salon_onboarding_checkout_started', { packId: packId });
-                    trackPartneroSignup(email);
-                    await new Promise(function (r) { setTimeout(r, 1200); });
+                    await new Promise(function (r) { setTimeout(r, 1500); });
                     window.location.href = result.data.data.checkoutUrl;
                 } catch (err) {
                     showError(err.message || 'Impossible de démarrer le paiement Stripe.');
@@ -2401,9 +2392,19 @@
             }
 
             document.getElementById('mktStartBtn').addEventListener('click', function () { goMkt(1); });
-            document.getElementById('mktPayBtn').addEventListener('click', function () {
-                startOnboardingCheckout();
-            });
+            var mktPayForm = document.getElementById('mktPayForm');
+            if (mktPayForm) {
+                mktPayForm.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    startOnboardingCheckout();
+                });
+            }
+            var mktEmailEl = document.getElementById('mktCheckoutEmail');
+            if (mktEmailEl) {
+                mktEmailEl.addEventListener('blur', function () {
+                    trackPartneroSignup(mktEmailEl.value);
+                });
+            }
             document.getElementById('mktNext6').addEventListener('click', function () {
                 quiz.salonHandle = (document.getElementById('mktSalonHandle').value || '').trim();
                 if (!quiz.salonHandle) {

@@ -79,8 +79,19 @@ jobs:
     #     ssh root@46.101.229.176 "scp -r /home/admin/backend/storage /home/storage_backup"
         
     - name: copy file to vps 
+      env:
+        PARTNERO_API_KEY: ${{ secrets.PARTNERO_API_KEY }}
       run: |
         sudo apt-get update && sudo apt-get install -y zip unzip
+        # VPS always receives repo path dev/admin → /home/admin (never prd/admin)
+        test -f dev/admin/backend/services/partnero.service.js
+        test -f dev/admin/backend/public/salon-claim.html
+        grep -q "createReferredCustomer" dev/admin/backend/services/partnero.service.js
+        grep -q "trackPartneroSignup" dev/admin/backend/public/salon-claim.html
+        if [ -z "$PARTNERO_API_KEY" ]; then
+          echo "::error::GitHub secret PARTNERO_API_KEY is empty. Signups and commissions will not record."
+          exit 1
+        fi
         (cd dev && zip -r ../admin.zip admin)
         scp admin.zip root@46.101.229.176:/home/
         ssh root@46.101.229.176 "unzip -o /home/admin.zip -d /home/"

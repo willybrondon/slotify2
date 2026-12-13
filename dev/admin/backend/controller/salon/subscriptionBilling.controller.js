@@ -184,15 +184,20 @@ exports.createOnboardingCheckout = async (req, res) => {
       .trim();
     const email = String(req.body?.email || "").trim().toLowerCase();
     const inviteToken = String(req.body?.inviteToken || "").trim();
+    const poCookies = require("../../services/partnero.service").readRequestCookies(
+      req
+    );
     const partnerKey = String(
       req.body?.partneroPartnerKey ||
         req.body?.partnerKey ||
         req.body?.aff ||
+        poCookies.partnerKey ||
         ""
     ).trim();
     const coupon = String(req.body?.coupon || req.body?.couponCode || "").trim();
     const referralUrl = String(
-      req.body?.partneroReferralUrl ||
+      poCookies.referralUrl ||
+        req.body?.partneroReferralUrl ||
         req.body?.referralUrl ||
         req.body?.partneroAff ||
         req.body?.affParam ||

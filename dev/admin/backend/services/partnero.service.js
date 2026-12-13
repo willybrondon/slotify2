@@ -248,8 +248,36 @@ function deleteJson(pathname, apiKey) {
 function withReferralUrl(body, referralUrl) {
   const url = String(referralUrl || "").trim();
   if (!url) return body;
-  body.options = { ...(body.options || {}), referral_url: url };
+  const landing = /^https?:\/\//i.test(url)
+    ? url.slice(0, 500)
+    : canonicalRejoindreReferralUrl(url);
+  if (!landing) return body;
+  body.options = { ...(body.options || {}), referral_url: landing };
   return body;
+}
+
+/** PartneroJS first-party cookies (no cookie-parser required). */
+function readRequestCookies(req) {
+  const header = String(req?.headers?.cookie || "");
+  const get = (name) => {
+    const escaped = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = header.match(new RegExp(`(?:^|; )${escaped}=([^;]*)`));
+    if (!m) return "";
+    try {
+      return decodeURIComponent(m[1].trim());
+    } catch (_) {
+      return m[1].trim();
+    }
+  };
+  return {
+    partnerKey: get("partnero_partner"),
+    referralUrl: get("referral_url"),
+  };
+}
+
+function isDuplicateCustomerResponse(status, data) {
+  if (status !== 400 && status !== 409 && status !== 422) return false;
+  return /duplicate|already exists|taken/i.test(JSON.stringify(data || {}));
 }
 
 async function createReferredCustomer({
@@ -285,12 +313,13 @@ async function createReferredCustomer({
   if (couponCode) {
     body.metadata = { coupon: couponCode };
   }
-  withReferralUrl(
-    body,
-    canonicalRejoindreReferralUrl(referralUrl || partnerKey || partner)
-  );
+  withReferralUrl(body, referralUrl || partnerKey || partner);
 
   const res = await postJson("/v1/customers", body, apiKey);
+  if (isDuplicateCustomerResponse(res.status, res.data)) {
+    console.log("[partnero] customer already exists", key, partner);
+    return { ok: true, duplicate: true, data: res.data, partnerKey: partner };
+  }
   if (!res.status || res.status >= 400) {
     console.warn(
       "[partnero] customers create failed",
@@ -299,6 +328,7 @@ async function createReferredCustomer({
     );
     return { ok: false, status: res.status, data: res.data, partnerKey: partner };
   }
+  console.log("[partnero] customer created", key, partner || "no-partner");
   return { ok: true, data: res.data, partnerKey: partner };
 }
 
@@ -352,10 +382,7 @@ async function createSaleTransaction({
       body.customer.name = body.customer.email.split("@")[0];
     }
   }
-  withReferralUrl(
-    body,
-    canonicalRejoindreReferralUrl(referralUrl || partnerKey || partner)
-  );
+  withReferralUrl(body, referralUrl || partnerKey || partner);
 
   const res = await postJson("/v1/transactions", body, apiKey);
   // Duplicate key = already recorded → treat as success (idempotent)
@@ -443,6 +470,7 @@ module.exports = {
   resolvePartnerKey,
   extractKeyFromReferralLink,
   canonicalRejoindreReferralUrl,
+  readRequestCookies,
   createReferredCustomer,
   createSaleTransaction,
   deleteSaleTransaction,

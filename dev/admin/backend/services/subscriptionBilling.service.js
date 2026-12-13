@@ -839,9 +839,10 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
   const affParam = String(
     partnero.extractKeyFromReferralLink(referralUrl) || partnerKey || ""
   ).trim();
-  const referralRaw =
-    partnero.canonicalRejoindreReferralUrl(referralUrl || affParam) ||
-    String(referralUrl || "").trim().slice(0, 500);
+  const referralRaw = /^https?:\/\//i.test(String(referralUrl || "").trim())
+    ? String(referralUrl).trim().slice(0, 500)
+    : partnero.canonicalRejoindreReferralUrl(referralUrl || affParam) ||
+      String(referralUrl || "").trim().slice(0, 500);
   const customerKey = partnero.customerKeyFromEmail(emailNorm);
   const aff = partnero.stripeAttribution({
     partnerKey: partnerRaw,
@@ -863,10 +864,11 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
     partneroReferralUrl: referralRaw,
     ...aff.metadata,
   };
-  if (partnerRaw && customerKey) {
+  let partneroSignup = { skipped: true, reason: "no_partner_or_email" };
+  if ((partnerRaw || partnerKey) && customerKey) {
     try {
-      await partnero.createReferredCustomer({
-        partnerKey: partnerRaw,
+      partneroSignup = await partnero.createReferredCustomer({
+        partnerKey: partnerRaw || partnerKey,
         customerKey,
         email: emailNorm,
         name: emailNorm.split("@")[0],
@@ -875,7 +877,13 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
       });
     } catch (poErr) {
       console.warn("[billing] partnero signup before checkout:", poErr.message);
+      partneroSignup = { ok: false, reason: poErr.message };
     }
+  } else {
+    console.warn(
+      "[partnero] checkout without partner cookie/key — signup skipped",
+      emailNorm
+    );
   }
   const sessionParams = {
     mode: "subscription",
@@ -947,6 +955,7 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
     sessionId: session.id,
     packId: pack.packId,
     planId: plan.planId,
+    partneroSignup,
   };
 }
 
