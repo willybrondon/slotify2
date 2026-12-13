@@ -1373,7 +1373,7 @@
                         || '';
                 } catch (e) { return ''; }
             }
-            /** Personal link (?aff=KEY) and custom referral links (?aff=custom-code) are the same Partnero param. */
+            /** Cookie partnero_partner is the unique partner key (custom codes like SKED127 resolve here). */
             function capturePartnerAttribution() {
                 var via = (
                     urlParams.get('aff')
@@ -1386,9 +1386,27 @@
                 ).trim();
                 var fromCookie = (getCookie('partnero_partner') || '').trim();
                 var existing = readStoredPartnerKey();
-                var key = via || fromCookie || existing || '';
+                var key = fromCookie || via || existing || '';
                 if (key) storePartnerKey(key);
                 return key;
+            }
+            function waitForPartneroPartner(ms) {
+                return new Promise(function (resolve) {
+                    var started = Date.now();
+                    function tick() {
+                        var cookie = (getCookie('partnero_partner') || '').trim();
+                        if (cookie) {
+                            storePartnerKey(cookie);
+                            partneroPartnerKey = cookie;
+                            return resolve(cookie);
+                        }
+                        if (Date.now() - started >= (ms || 2500)) {
+                            return resolve(capturePartnerAttribution());
+                        }
+                        setTimeout(tick, 150);
+                    }
+                    tick();
+                });
             }
             function captureReferralUrl() {
                 var fromCookie = (getCookie('referral_url') || '').trim();
@@ -1441,13 +1459,11 @@
                 var mail = String(email || '').trim().toLowerCase();
                 if (!mail || mail.indexOf('@') < 0) return;
                 if (typeof po !== 'function') return;
-                var partnerKey = partneroPartnerKey || readStoredPartnerKey() || (getCookie('partnero_partner') || '').trim();
                 var data = {
                     key: mail,
                     email: mail,
                     name: String(name || mail.split('@')[0] || '').slice(0, 100)
                 };
-                if (partnerKey) data.partner = { key: partnerKey };
                 try {
                     po('customers', 'signup', { data: data });
                 } catch (e) { /* ignore */ }
@@ -2210,11 +2226,12 @@
                 hideError();
                 setLoading(true);
                 try {
+                    await waitForPartneroPartner(2800);
                     var checkoutBody = { packId: packId, email: email };
                     if (quiz.inviteToken) checkoutBody.inviteToken = quiz.inviteToken;
-                    partneroPartnerKey = partneroPartnerKey || capturePartnerAttribution();
+                    partneroPartnerKey = (getCookie('partnero_partner') || '').trim() || capturePartnerAttribution();
                     affiliateCoupon = affiliateCoupon || captureAffiliateCoupon();
-                    partneroReferralUrl = partneroReferralUrl || captureReferralUrl();
+                    partneroReferralUrl = (getCookie('referral_url') || '').trim() || captureReferralUrl();
                     if (partneroPartnerKey) checkoutBody.partneroPartnerKey = partneroPartnerKey;
                     if (affiliateCoupon) checkoutBody.coupon = affiliateCoupon;
                     if (partneroReferralUrl) checkoutBody.partneroReferralUrl = partneroReferralUrl;
@@ -2232,6 +2249,7 @@
                     }
                     trackEvent('salon_onboarding_checkout_started', { packId: packId });
                     trackPartneroSignup(email);
+                    await new Promise(function (r) { setTimeout(r, 1200); });
                     window.location.href = result.data.data.checkoutUrl;
                 } catch (err) {
                     showError(err.message || 'Impossible de démarrer le paiement Stripe.');

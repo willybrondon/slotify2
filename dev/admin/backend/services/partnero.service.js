@@ -20,6 +20,100 @@ function hasApiKey() {
   return Boolean(String(process.env.PARTNERO_API_KEY || "").trim());
 }
 
+const resolvedPartnerCache = new Map();
+
+function getJson(pathname, apiKey) {
+  return new Promise((resolve) => {
+    const req = https.request(
+      {
+        hostname: "api.partnero.com",
+        path: pathname,
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: "application/json",
+        },
+        timeout: 12000,
+      },
+      (res) => {
+        let raw = "";
+        res.on("data", (chunk) => {
+          raw += chunk;
+        });
+        res.on("end", () => {
+          let data = {};
+          try {
+            data = raw ? JSON.parse(raw) : {};
+          } catch (_) {
+            data = { raw };
+          }
+          resolve({ status: res.statusCode || 0, data });
+        });
+      }
+    );
+    req.on("error", (err) => resolve({ status: 0, data: { message: err.message } }));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({ status: 0, data: { message: "timeout" } });
+    });
+    req.end();
+  });
+}
+
+function extractKeyFromReferralLink(link) {
+  const raw = String(link || "").trim();
+  if (!raw) return "";
+  try {
+    const u = new URL(raw);
+    return (
+      u.searchParams.get("aff") ||
+      u.searchParams.get("via") ||
+      u.searchParams.get("ref") ||
+      ""
+    ).trim();
+  } catch (_) {
+    const m = raw.match(/[?&](?:aff|via|ref)=([^&]+)/i);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+}
+
+/**
+ * Custom codes (SKED127) must become the partner unique key for API + Stripe client_reference_id.
+ * GET /v1/partners:search?key= works with any referral key of that partner.
+ */
+async function resolvePartnerKey(rawKey) {
+  const key = String(rawKey || "").trim();
+  if (!key) return "";
+  if (resolvedPartnerCache.has(key)) return resolvedPartnerCache.get(key);
+  const apiKey = String(process.env.PARTNERO_API_KEY || "").trim();
+  if (!apiKey) return key;
+  const res = await getJson(
+    `/v1/partners:search?key=${encodeURIComponent(key)}`,
+    apiKey
+  );
+  const payload = res.data?.data != null ? res.data.data : res.data;
+  const partner = Array.isArray(payload) ? payload[0] : payload;
+  let resolved = key;
+  if (partner && typeof partner === "object") {
+    resolved = String(
+      partner.key ||
+        partner.unique_key ||
+        partner.partner?.key ||
+        extractKeyFromReferralLink(partner.referral_link) ||
+        key
+    ).trim();
+  } else if (res.status && res.status >= 400) {
+    console.warn(
+      "[partnero] partner search failed",
+      res.status,
+      res.data?.message || res.data
+    );
+  }
+  resolvedPartnerCache.set(key, resolved);
+  if (resolved && resolved !== key) resolvedPartnerCache.set(resolved, resolved);
+  return resolved;
+}
+
 /** Stable Partnero + Stripe identity: payer email (same on Checkout and salon signup). */
 function customerKeyFromEmail(email) {
   return String(email || "")
@@ -157,12 +251,12 @@ async function createReferredCustomer({
     };
   }
 
+  const partner = await resolvePartnerKey(partnerKey);
   const body = {
     key,
     email: String(email || "").trim().toLowerCase() || undefined,
     name: String(name || "").trim().slice(0, 100) || undefined,
   };
-  const partner = String(partnerKey || "").trim();
   if (partner) {
     body.partner = { key: partner };
   }
@@ -179,9 +273,9 @@ async function createReferredCustomer({
       res.status,
       res.data?.message || res.data
     );
-    return { ok: false, status: res.status, data: res.data };
+    return { ok: false, status: res.status, data: res.data, partnerKey: partner };
   }
-  return { ok: true, data: res.data };
+  return { ok: true, data: res.data, partnerKey: partner };
 }
 
 /**
@@ -213,6 +307,7 @@ async function createSaleTransaction({
     return { ok: false, skipped: true, reason: "invalid_txn" };
   }
 
+  const partner = await resolvePartnerKey(partnerKey);
   const body = {
     key: txnKey,
     amount: amt,
@@ -225,7 +320,6 @@ async function createSaleTransaction({
   if (productId) body.product_id = String(productId);
   if (productType) body.product_type = String(productType);
 
-  const partner = String(partnerKey || "").trim();
   if (partner) {
     body.partner = { key: partner };
     body.customer.partner = { key: partner };
@@ -247,9 +341,9 @@ async function createSaleTransaction({
       res.status,
       res.data?.message || res.data
     );
-    return { ok: false, status: res.status, data: res.data };
+    return { ok: false, status: res.status, data: res.data, partnerKey: partner };
   }
-  return { ok: true, data: res.data };
+  return { ok: true, data: res.data, partnerKey: partner };
 }
 
 /**
@@ -319,6 +413,7 @@ module.exports = {
   hasApiKey,
   customerKeyFromEmail,
   stripeAttribution,
+  resolvePartnerKey,
   createReferredCustomer,
   createSaleTransaction,
   deleteSaleTransaction,

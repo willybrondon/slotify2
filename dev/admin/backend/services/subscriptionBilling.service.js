@@ -516,23 +516,6 @@ async function recordAffiliateSale(salon, {
     }
   }
 
-  // Partnero Stripe records the paid invoice. Extra POST /v1/transactions
-  // would double commissions once the Stripe secret is connected in Partnero.
-  const recordViaApi =
-    String(process.env.PARTNERO_RECORD_SALES_VIA_API || "").trim() === "true";
-  if (!recordViaApi) {
-    await markSale(salon, {
-      key: txnKey,
-      amount: Number(amount),
-      planId: planId || salon.subscription?.planId || "",
-      interval: interval || "month",
-      syncedAt: new Date(),
-      status: "stripe_partnero",
-      error: "",
-    });
-    return { ok: true, skipped: true, reason: "stripe_integration" };
-  }
-
   const result = await partnero.createSaleTransaction({
     customerKey,
     customerEmail: salon.email,
@@ -837,7 +820,7 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
     emailNorm = invite.email;
   }
   const metaInterval = `pack_${pack.packId}`;
-  const partnerRaw = String(partnerKey || "").trim();
+  const partnerRaw = await partnero.resolvePartnerKey(partnerKey);
   const couponRaw = String(coupon || "").trim();
   const referralRaw = String(referralUrl || "").trim().slice(0, 500);
   const customerKey = partnero.customerKeyFromEmail(emailNorm);

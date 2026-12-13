@@ -277,6 +277,10 @@ OLLAMA_MODEL=$OLLAMA_MODEL
 # Stripe Connect webhook (signing secret from Stripe Dashboard → Webhooks)
 STRIPE_CONNECT_WEBHOOK_SECRET=$STRIPE_CONNECT_WEBHOOK_SECRET
 
+# Partnero (Ambassadeurs) — API key: Partnero → Integration → API
+PARTNERO_PROGRAM_ID=${PARTNERO_PROGRAM_ID:-NOZ0WL16}
+PARTNERO_API_KEY=$PARTNERO_API_KEY
+
 #Server URL
 baseURL = https://$app_domain/ #https://${public_ip}:5000/
 
