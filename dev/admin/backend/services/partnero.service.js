@@ -77,6 +77,25 @@ function extractKeyFromReferralLink(link) {
   }
 }
 
+function publicBaseUrl() {
+  return String(process.env.baseURL || process.env.BASE_URL || "https://skedisy.com")
+    .trim()
+    .replace(/\/+$/, "");
+}
+
+/** Partnero custom-link stats: always /salon/rejoindre?aff=CODE (never claim). */
+function canonicalRejoindreReferralUrl(affOrUrl) {
+  const raw = String(affOrUrl || "").trim();
+  if (!raw) return "";
+  const fromUrl = extractKeyFromReferralLink(raw);
+  const aff = fromUrl || (/^https?:\/\//i.test(raw) ? "" : raw);
+  if (!aff) return raw.slice(0, 500);
+  return `${publicBaseUrl()}/salon/rejoindre?aff=${encodeURIComponent(aff)}`.slice(
+    0,
+    500
+  );
+}
+
 /**
  * Custom codes (SKED127) must become the partner unique key for API + Stripe client_reference_id.
  * GET /v1/partners:search?key= works with any referral key of that partner.
@@ -266,7 +285,10 @@ async function createReferredCustomer({
   if (couponCode) {
     body.metadata = { coupon: couponCode };
   }
-  withReferralUrl(body, referralUrl);
+  withReferralUrl(
+    body,
+    canonicalRejoindreReferralUrl(referralUrl || partnerKey || partner)
+  );
 
   const res = await postJson("/v1/customers", body, apiKey);
   if (!res.status || res.status >= 400) {
@@ -330,7 +352,10 @@ async function createSaleTransaction({
       body.customer.name = body.customer.email.split("@")[0];
     }
   }
-  withReferralUrl(body, referralUrl);
+  withReferralUrl(
+    body,
+    canonicalRejoindreReferralUrl(referralUrl || partnerKey || partner)
+  );
 
   const res = await postJson("/v1/transactions", body, apiKey);
   // Duplicate key = already recorded → treat as success (idempotent)
@@ -416,6 +441,8 @@ module.exports = {
   customerKeyFromEmail,
   stripeAttribution,
   resolvePartnerKey,
+  extractKeyFromReferralLink,
+  canonicalRejoindreReferralUrl,
   createReferredCustomer,
   createSaleTransaction,
   deleteSaleTransaction,

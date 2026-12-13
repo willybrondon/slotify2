@@ -557,6 +557,8 @@ function partnerKeyFromStripeObject(obj) {
       ""
   ).trim();
   if (fromMeta) return fromMeta;
+  const affParam = String(obj?.metadata?.partneroAffParam || "").trim();
+  if (affParam) return affParam;
   const ref = String(obj?.client_reference_id || "").trim();
   if (ref && !isLikelyMongoId(ref)) return ref;
   return "";
@@ -834,7 +836,12 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
   const metaInterval = `pack_${pack.packId}`;
   const partnerRaw = await partnero.resolvePartnerKey(partnerKey);
   const couponRaw = String(coupon || "").trim();
-  const referralRaw = String(referralUrl || "").trim().slice(0, 500);
+  const affParam = String(
+    partnero.extractKeyFromReferralLink(referralUrl) || partnerKey || ""
+  ).trim();
+  const referralRaw =
+    partnero.canonicalRejoindreReferralUrl(referralUrl || affParam) ||
+    String(referralUrl || "").trim().slice(0, 500);
   const customerKey = partnero.customerKeyFromEmail(emailNorm);
   const aff = partnero.stripeAttribution({
     partnerKey: partnerRaw,
@@ -842,7 +849,7 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
   });
   const extraQuery =
     (inviteRaw ? `&invite=${encodeURIComponent(inviteRaw)}` : "") +
-    (partnerRaw ? `&aff=${encodeURIComponent(partnerRaw)}` : "") +
+    (affParam ? `&aff=${encodeURIComponent(affParam)}` : "") +
     (couponRaw ? `&coupon=${encodeURIComponent(couponRaw)}` : "");
   const affMeta = {
     type: "onboarding_saas_subscription",
@@ -851,6 +858,8 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
     interval: metaInterval,
     inviteToken: inviteRaw,
     coupon: couponRaw,
+    email: emailNorm,
+    partneroAffParam: affParam,
     partneroReferralUrl: referralRaw,
     ...aff.metadata,
   };
@@ -941,12 +950,113 @@ async function createOnboardingCheckout({ packId, email, inviteToken, partnerKey
   };
 }
 
+async function recordPaidAffiliateFromStripeSession(session) {
+  const partnerKey = partnerKeyFromStripeObject(session);
+  const email = String(
+    session.customer_details?.email || session.customer_email || ""
+  )
+    .trim()
+    .toLowerCase();
+  const referralUrl = String(session.metadata?.partneroReferralUrl || "").trim();
+  const stripe = await getStripeClient();
+  let invoiceId =
+    typeof session.invoice === "string"
+      ? session.invoice
+      : session.invoice?.id || "";
+  let amount =
+    typeof session.amount_total === "number" ? session.amount_total / 100 : 0;
+  let currency = String(session.currency || "eur").toUpperCase();
+  if (!invoiceId) {
+    const subId =
+      typeof session.subscription === "string"
+        ? session.subscription
+        : session.subscription?.id || "";
+    if (subId) {
+      try {
+        const listed = await stripe.invoices.list({
+          subscription: subId,
+          limit: 3,
+        });
+        const paidInv = (listed.data || []).find((inv) => inv.amount_paid > 0);
+        if (paidInv) {
+          invoiceId = paidInv.id;
+          amount = paidInv.amount_paid / 100;
+          currency = String(paidInv.currency || currency).toUpperCase();
+        }
+      } catch (_) {}
+    }
+  } else {
+    try {
+      const inv = await stripe.invoices.retrieve(invoiceId);
+      if (typeof inv.amount_paid === "number" && inv.amount_paid > 0) {
+        amount = inv.amount_paid / 100;
+      }
+      currency = String(inv.currency || currency).toUpperCase();
+    } catch (_) {}
+  }
+  const txnKey = invoiceId ? `in_${invoiceId}` : `cs_${session.id}`;
+  if (!partnerKey) {
+    console.warn("[partnero] paid checkout without partner key", session.id);
+  }
+  if (!email || !(amount > 0)) {
+    return {
+      skipped: true,
+      reason: "no_email_or_amount",
+      transactionKey: txnKey,
+      amount,
+      email,
+      partnerKey: partnerKey || "",
+      currency,
+      referralUrl,
+    };
+  }
+  const customerKey = partnero.customerKeyFromEmail(email);
+  await partnero.createReferredCustomer({
+    partnerKey,
+    customerKey,
+    email,
+    name: email.split("@")[0],
+    coupon: String(session.metadata?.coupon || "").trim(),
+    referralUrl,
+  });
+  const sale = await partnero.createSaleTransaction({
+    customerKey,
+    customerEmail: email,
+    partnerKey,
+    transactionKey: txnKey,
+    amount,
+    currency,
+    productId: String(session.metadata?.planId || "").toLowerCase(),
+    productType: /year|12m/i.test(String(session.metadata?.interval || ""))
+      ? "yearly"
+      : "monthly",
+    referralUrl,
+  });
+  console.log(
+    "[partnero] checkout sale",
+    txnKey,
+    sale.ok ? "ok" : sale.reason || sale.status,
+    partnerKey || "no-partner",
+    amount,
+    email
+  );
+  return {
+    ...sale,
+    transactionKey: txnKey,
+    amount,
+    email,
+    partnerKey: partnerKey || "",
+    currency,
+    referralUrl,
+  };
+}
+
 async function verifyOnboardingCheckout(sessionId) {
   const id = String(sessionId || "").trim();
   if (!id) return { ok: false, reason: "missing_session" };
   const stripe = await getStripeClient();
   const session = await stripe.checkout.sessions.retrieve(id, {
-    expand: ["subscription"],
+    expand: ["subscription", "invoice"],
   });
   const type = String(session.metadata?.type || "");
   const allowed =
@@ -964,6 +1074,12 @@ async function verifyOnboardingCheckout(sessionId) {
     notifySubscriptionPaidFromSession(session, { awaitingRegister: true });
   } catch (mailErr) {
     console.warn("[billing] subscription receipt email:", mailErr.message);
+  }
+  let partneroSale = null;
+  try {
+    partneroSale = await recordPaidAffiliateFromStripeSession(session);
+  } catch (poErr) {
+    console.warn("[billing] partnero sale on verify:", poErr.message);
   }
   return {
     ok: true,
@@ -985,6 +1101,7 @@ async function verifyOnboardingCheckout(sessionId) {
     partneroPartnerKey: partnerKeyFromStripeObject(session),
     coupon: String(session.metadata?.coupon || "").trim(),
     partneroReferralUrl: String(session.metadata?.partneroReferralUrl || "").trim(),
+    partnero: partneroSale,
   };
 }
 
@@ -1079,7 +1196,11 @@ async function handleCheckoutSessionCompleted(session) {
         } = require("./salonLifecycleEmail.service");
         notifySubscriptionPaidFromSession(session, { awaitingRegister: true });
       } catch (_) {}
-      // Salon is created after payment — attach at self-register.
+      try {
+        await recordPaidAffiliateFromStripeSession(session);
+      } catch (poErr) {
+        console.warn("[billing] partnero sale on checkout.completed:", poErr.message);
+      }
       return { ok: true, pending: true, reason: "awaiting_salon_register" };
     }
     console.warn("[billing] checkout.session.completed: salon not found");
@@ -1172,7 +1293,12 @@ async function handleInvoicePaid(invoice) {
           ""
       ).trim(),
       email: String(
-        invoice.customer_email || subscription?.metadata?.email || ""
+        invoice.customer_email ||
+          invoice.customer_details?.email ||
+          subscription?.metadata?.email ||
+          subscription?.metadata?.customer_key ||
+          invoice?.metadata?.email ||
+          ""
       )
         .trim()
         .toLowerCase(),
@@ -1186,6 +1312,49 @@ async function handleInvoicePaid(invoice) {
       invoice.id,
       partnerKey || "no-partner"
     );
+    const email = String(
+      invoice.customer_email ||
+        invoice.customer_details?.email ||
+        subscription?.metadata?.email ||
+        subscription?.metadata?.customer_key ||
+        invoice?.metadata?.email ||
+        invoice?.metadata?.customer_key ||
+        ""
+    )
+      .trim()
+      .toLowerCase();
+    if (partnerKey && email) {
+      try {
+        const customerKey = partnero.customerKeyFromEmail(email);
+        await partnero.createReferredCustomer({
+          partnerKey,
+          customerKey,
+          email,
+          referralUrl: String(
+            subscription?.metadata?.partneroReferralUrl || ""
+          ).trim(),
+        });
+        await partnero.createSaleTransaction({
+          customerKey,
+          customerEmail: email,
+          partnerKey,
+          transactionKey: `in_${invoice.id}`,
+          amount: amountPaid,
+          currency: String(invoice.currency || "eur").toUpperCase(),
+          productId: String(subscription?.metadata?.planId || "").toLowerCase(),
+          productType: /year|12m/i.test(
+            String(subscription?.metadata?.interval || "")
+          )
+            ? "yearly"
+            : "monthly",
+          referralUrl: String(
+            subscription?.metadata?.partneroReferralUrl || ""
+          ).trim(),
+        });
+      } catch (poErr) {
+        console.warn("[billing] partnero sale on invoice.paid:", poErr.message);
+      }
+    }
     return { ok: true, pending: true, reason: "awaiting_salon_register" };
   }
 

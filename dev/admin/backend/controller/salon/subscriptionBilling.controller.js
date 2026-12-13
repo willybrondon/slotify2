@@ -192,7 +192,11 @@ exports.createOnboardingCheckout = async (req, res) => {
     ).trim();
     const coupon = String(req.body?.coupon || req.body?.couponCode || "").trim();
     const referralUrl = String(
-      req.body?.partneroReferralUrl || req.body?.referralUrl || ""
+      req.body?.partneroReferralUrl ||
+        req.body?.referralUrl ||
+        req.body?.partneroAff ||
+        req.body?.affParam ||
+        ""
     ).trim();
     if (!packId) {
       return res.status(200).json({ status: false, message: "packId requis" });

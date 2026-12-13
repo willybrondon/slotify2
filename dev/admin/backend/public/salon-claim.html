@@ -1408,16 +1408,32 @@
                     tick();
                 });
             }
+            function readAffParam() {
+                var fromUrl = (
+                    urlParams.get('aff') || urlParams.get('via') || urlParams.get('ref') || ''
+                ).trim();
+                var stored = '';
+                try { stored = sessionStorage.getItem('skedisy_partnero_aff') || ''; } catch (e) {}
+                var aff = fromUrl || stored || '';
+                if (aff) {
+                    try { sessionStorage.setItem('skedisy_partnero_aff', aff); } catch (e2) {}
+                }
+                return aff;
+            }
             function captureReferralUrl() {
+                var aff = readAffParam();
+                if (aff) {
+                    var rejoindre = '';
+                    try { rejoindre = window.location.origin + '/salon/rejoindre?aff=' + encodeURIComponent(aff); } catch (e) {}
+                    if (rejoindre) {
+                        try { sessionStorage.setItem('skedisy_partnero_referral_url', rejoindre); } catch (e3) {}
+                        return rejoindre;
+                    }
+                }
                 var fromCookie = (getCookie('referral_url') || '').trim();
-                var landing = '';
-                try { landing = window.location.href || ''; } catch (e) {}
                 var stored = '';
                 try { stored = sessionStorage.getItem('skedisy_partnero_referral_url') || ''; } catch (e2) {}
-                var url = fromCookie || stored || '';
-                if (!url && (urlParams.get('aff') || urlParams.get('via') || urlParams.get('ref'))) {
-                    url = landing;
-                }
+                var url = stored || fromCookie || '';
                 if (url) {
                     try { sessionStorage.setItem('skedisy_partnero_referral_url', url); } catch (e3) {}
                 }
@@ -1464,8 +1480,34 @@
                     email: mail,
                     name: String(name || mail.split('@')[0] || '').slice(0, 100)
                 };
+                var payload = { data: data };
+                if (partneroPartnerKey) {
+                    data.partner = { key: partneroPartnerKey };
+                }
+                partneroReferralUrl = partneroReferralUrl || captureReferralUrl();
+                if (partneroReferralUrl) {
+                    payload.options = { referral_url: partneroReferralUrl };
+                }
                 try {
-                    po('customers', 'signup', { data: data });
+                    po('customers', 'signup', payload);
+                } catch (e) { /* ignore */ }
+            }
+            function trackPartneroSale(sale) {
+                if (!sale || typeof po !== 'function') return;
+                var amount = Number(sale.amount);
+                var mail = String(sale.email || quiz.checkoutEmail || '').trim().toLowerCase();
+                if (!(amount > 0) || !mail) return;
+                var data = {
+                    key: String(sale.transactionKey || ('cs_' + Date.now())),
+                    amount: amount,
+                    amount_units: String(sale.currency || 'EUR').toLowerCase(),
+                    customer: { key: mail, email: mail }
+                };
+                var payload = { data: data, options: { create_customer: true } };
+                var refUrl = sale.referralUrl || partneroReferralUrl || '';
+                if (refUrl) payload.options.referral_url = refUrl;
+                try {
+                    po('transactions', 'create', payload);
                 } catch (e) { /* ignore */ }
             }
 
@@ -2231,8 +2273,10 @@
                     if (quiz.inviteToken) checkoutBody.inviteToken = quiz.inviteToken;
                     partneroPartnerKey = (getCookie('partnero_partner') || '').trim() || capturePartnerAttribution();
                     affiliateCoupon = affiliateCoupon || captureAffiliateCoupon();
-                    partneroReferralUrl = (getCookie('referral_url') || '').trim() || captureReferralUrl();
+                    partneroReferralUrl = captureReferralUrl();
+                    var affParam = readAffParam();
                     if (partneroPartnerKey) checkoutBody.partneroPartnerKey = partneroPartnerKey;
+                    if (affParam) checkoutBody.partneroAff = affParam;
                     if (affiliateCoupon) checkoutBody.coupon = affiliateCoupon;
                     if (partneroReferralUrl) checkoutBody.partneroReferralUrl = partneroReferralUrl;
                     var result = await postRequest(
@@ -2274,6 +2318,13 @@
                         if (data.data.email) quiz.checkoutEmail = data.data.email;
                         if (data.data.inviteToken) quiz.inviteToken = data.data.inviteToken;
                         persistQuiz();
+                        trackPartneroSale(data.data.partnero || {
+                            email: data.data.email || quiz.checkoutEmail,
+                            amount: data.data.partnero && data.data.partnero.amount,
+                            transactionKey: data.data.partnero && data.data.partnero.transactionKey,
+                            currency: 'EUR',
+                            referralUrl: data.data.partneroReferralUrl || partneroReferralUrl
+                        });
                         return true;
                     }
                 } catch (e) {}
@@ -3042,6 +3093,9 @@
                 if (billing === 'success' && sessionId) {
                     setLoading(true);
                     var ok = await verifyPaidSession(sessionId);
+                    if (ok) {
+                        await new Promise(function (r) { setTimeout(r, 1000); });
+                    }
                     setLoading(false);
                     if (ok) {
                         selectedPlanId = 'premium';
