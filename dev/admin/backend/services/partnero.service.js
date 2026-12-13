@@ -6,16 +6,47 @@
 
 const https = require("https");
 
+const DEFAULT_PROGRAM_ID = "NOZ0WL16";
+
 function isConfigured() {
-  return Boolean(String(process.env.PARTNERO_PROGRAM_ID || "").trim());
+  return Boolean(getProgramId());
 }
 
 function getProgramId() {
-  return String(process.env.PARTNERO_PROGRAM_ID || "").trim();
+  return String(process.env.PARTNERO_PROGRAM_ID || DEFAULT_PROGRAM_ID).trim();
 }
 
 function hasApiKey() {
   return Boolean(String(process.env.PARTNERO_API_KEY || "").trim());
+}
+
+/** Stable Partnero + Stripe identity: payer email (same on Checkout and salon signup). */
+function customerKeyFromEmail(email) {
+  return String(email || "")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Fields Partnero Stripe reads on Checkout / Customer / Subscription.
+ * client_reference_id must be the affiliate partner key (not a salon id).
+ */
+function stripeAttribution({ partnerKey, customerKey }) {
+  const partner = String(partnerKey || "").trim().slice(0, 200);
+  const customer = String(customerKey || "").trim().slice(0, 500);
+  const metadata = {};
+  if (partner) {
+    metadata.partner_key = partner;
+    metadata.partneroPartnerKey = partner;
+  }
+  if (customer) {
+    metadata.customer_key = customer;
+    metadata.partneroCustomerKey = customer;
+  }
+  return {
+    client_reference_id: partner || undefined,
+    metadata,
+  };
 }
 
 function postJson(pathname, body, apiKey) {
@@ -243,30 +274,39 @@ async function deleteSaleTransaction(transactionKey) {
 }
 
 /**
- * Inject PartneroJS + config flag before </head>.
+ * Partnero Universal: visits (cookie) + form signups.
+ * Program public_id: NOZ0WL16 (Integration → PartneroJS).
  */
-function injectTrackingSnippet(html) {
+function trackingSnippetHtml() {
   const programId = getProgramId();
-  if (!programId || typeof html !== "string") return html;
+  return `
+<!-- PartneroJS -->
+<script>
+    (function(p,t,n,e,r,o){ p['__partnerObject']=r;function f(){
+    var c={ a:arguments,q:[]};var r=this.push(c);return "number"!=typeof r?r:f.bind(c.q);}
+    f.q=f.q||[];p[r]=p[r]||f.bind(f.q);p[r].q=p[r].q||f.q;o=t.createElement(n);
+    var _=t.getElementsByTagName(n)[0];o.async=1;o.src=e+'?v'+(~~(new Date().getTime()/1e6));
+    _.parentNode.insertBefore(o,_);})(window, document, 'script', 'https://app.partnero.com/js/universal.js', 'po');
+    po('settings', 'assets_host', 'https://assets.partnero.com');
+    po('program', ${JSON.stringify(programId)}, 'load');
+</script>
+<!-- End PartneroJS -->
+<script>
+po('integration', 'universal', null);
+</script>
+<script>window.SKEDISY_PARTNERO={enabled:true,programId:${JSON.stringify(programId)}};</script>
+`;
+}
+
+function injectTrackingSnippet(html) {
+  if (!getProgramId() || typeof html !== "string") return html;
   if (
     html.includes("__partnerObject") ||
     html.includes("app.partnero.com/js/universal.js")
   ) {
     return html;
   }
-
-  const snippet = `
-<!-- PartneroJS (Skedisy Ambassadeurs) -->
-<script>
-(function(p,t,n,e,r,o){p['__partnerObject']=r;function f(){var c={a:arguments,q:[]};var r=this.push(c);return "number"!=typeof r?r:f.bind(c.q);}
-f.q=f.q||[];p[r]=p[r]||f.bind(f.q);p[r].q=p[r].q||f.q;o=t.createElement(n);var _=t.getElementsByTagName(n)[0];o.async=1;
-o.src=e+'?v'+(~~(new Date().getTime()/1e6));_.parentNode.insertBefore(o,_);})(window,document,'script','https://app.partnero.com/js/universal.js','po');
-po('program', ${JSON.stringify(programId)}, 'load');
-</script>
-<script>window.SKEDISY_PARTNERO={enabled:true,programId:${JSON.stringify(programId)}};</script>
-<!-- End PartneroJS -->
-`;
-
+  const snippet = trackingSnippetHtml();
   if (html.includes("</head>")) {
     return html.replace("</head>", `${snippet}</head>`);
   }
@@ -277,6 +317,8 @@ module.exports = {
   isConfigured,
   getProgramId,
   hasApiKey,
+  customerKeyFromEmail,
+  stripeAttribution,
   createReferredCustomer,
   createSaleTransaction,
   deleteSaleTransaction,

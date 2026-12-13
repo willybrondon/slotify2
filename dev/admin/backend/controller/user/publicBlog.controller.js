@@ -316,7 +316,8 @@ exports.serveBlogArticlePage = async (req, res) => {
     }
 
     res.setHeader("Cache-Control", "public, max-age=300");
-    return res.status(200).type("html").send(html);
+    const partnero = require("../../services/partnero.service");
+    return res.status(200).type("html").send(partnero.injectTrackingSnippet(html));
   } catch (error) {
     console.error("[serveBlogArticlePage]", error);
     return res
@@ -401,7 +402,8 @@ exports.serveBlogIndexPage = async (req, res) => {
     }
 
     res.setHeader("Cache-Control", "public, max-age=300");
-    return res.status(200).type("html").send(html);
+    const partnero = require("../../services/partnero.service");
+    return res.status(200).type("html").send(partnero.injectTrackingSnippet(html));
   } catch (error) {
     console.error("[serveBlogIndexPage]", error);
     const salonportalPath = resolveSalonportalPath();

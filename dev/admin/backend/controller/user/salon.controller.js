@@ -2281,7 +2281,7 @@ exports.serveSalonWebPage = async (req, res) => {
 </html>`;
 
     res.setHeader('Content-Type', 'text/html');
-    res.send(html);
+    res.send(require("../../services/partnero.service").injectTrackingSnippet(html));
   } catch (error) {
     console.error("[Salon Web Page] Error:", error);
     res.status(500).send("Error loading salon page");

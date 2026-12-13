@@ -11,6 +11,21 @@
     <meta name="theme-color" content="#c45c26">
     <meta name="description" content="Découvrez le potentiel de votre salon beauté afro sur Skedisy. Diagnostic gratuit, vitrine pro, réservations en ligne.">
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- PartneroJS -->
+    <script>
+        (function(p,t,n,e,r,o){ p['__partnerObject']=r;function f(){
+        var c={ a:arguments,q:[]};var r=this.push(c);return "number"!=typeof r?r:f.bind(c.q);}
+        f.q=f.q||[];p[r]=p[r]||f.bind(f.q);p[r].q=p[r].q||f.q;o=t.createElement(n);
+        var _=t.getElementsByTagName(n)[0];o.async=1;o.src=e+'?v'+(~~(new Date().getTime()/1e6));
+        _.parentNode.insertBefore(o,_);})(window, document, 'script', 'https://app.partnero.com/js/universal.js', 'po');
+        po('settings', 'assets_host', 'https://assets.partnero.com');
+        po('program', 'NOZ0WL16', 'load');
+    </script>
+    <!-- End PartneroJS -->
+    <script>
+    po('integration', 'universal', null);
+    </script>
+    <script>window.SKEDISY_PARTNERO={enabled:true,programId:'NOZ0WL16'};</script>
     <style>
         :root {
             --sk-black: #111111;
@@ -809,10 +824,10 @@
             <h1 id="pageTitle">Faites découvrir votre expertise afro</h1>
             <p id="pageSubtitle">Diagnostic · abonnement · puis création de votre vitrine</p>
         </div>
-
+        
         <div class="error" id="error"></div>
         <div class="success" id="success"></div>
-
+        
         <!-- MARKETING FUNNEL (Blow Up–inspired, salon-only) -->
         <div id="marketingMode" style="display:none;">
             <div class="mkt-progress" aria-hidden="true"><i id="mktProgressBar"></i></div>
@@ -839,8 +854,8 @@
                     Déjà référencé ?
                     <a href="/salonpanel/login" style="color:var(--sk-brand);font-weight:600;">Connectez-vous</a>.
                 </p>
-            </div>
-
+        </div>
+        
             <div class="panel" id="mkt1">
                 <p style="color:var(--sk-black);font-size:15px;font-weight:600;margin-bottom:6px;">Depuis quand tu exerces ?</p>
                 <div class="choice-list" data-q="experience">
@@ -918,7 +933,7 @@
             <div class="panel" id="mkt6">
                 <p style="color:var(--sk-black);font-size:15px;font-weight:600;margin-bottom:6px;">Quel est le nom de ton salon (ou ton @) ?</p>
                 <p class="hint" style="margin-bottom:10px;">On personnalise ton diagnostic et la projection « avant / après ».</p>
-                <div class="form-group">
+            <div class="form-group">
                     <label for="mktSalonHandle">Nom du salon</label>
                     <input type="text" id="mktSalonHandle" placeholder="Ex. Danyla Coiffure" autocomplete="organization">
                 </div>
@@ -926,7 +941,7 @@
                     <button type="button" class="btn" id="mktNext6">Voir mon diagnostic</button>
                 </div>
             </div>
-
+            
             <div class="panel" id="mkt7">
                 <div class="analyzing" id="mktAnalyzing">
                     <div class="spinner"></div>
@@ -1104,7 +1119,7 @@
             <div class="panel" id="mkt14">
                 <h3 style="color:var(--sk-black);text-align:center;margin-bottom:4px;">Choisis ton abonnement</h3>
                 <p class="hint" style="text-align:center;margin-bottom:8px;">Même structure « plan » — c’est ton abonnement Skedisy. Paiement Stripe, puis tu crées ton salon.</p>
-                <div class="form-group">
+            <div class="form-group">
                     <label for="mktCheckoutEmail">E-mail pour la facture Stripe</label>
                     <input type="email" id="mktCheckoutEmail" placeholder="salon@email.com" autocomplete="email">
                 </div>
@@ -1139,8 +1154,8 @@
                     </details>
                 </div>
             </div>
-        </div>
-
+            </div>
+            
         <!-- CLAIM MODE (invitation token) -->
         <div id="claimMode" style="display:none;">
             <div class="info">
@@ -1148,7 +1163,7 @@
                 Creez un mot de passe pour reclamer votre profil. Un expert (vous) sera cree automatiquement.
             </div>
             <form id="claimForm" novalidate>
-                <div class="form-group">
+            <div class="form-group">
                     <label for="claimEmail">Email</label>
                     <input type="email" id="claimEmail" name="email" required readonly>
                 </div>
@@ -1162,8 +1177,8 @@
                 </div>
                 <button type="submit" class="btn" id="claimSubmitBtn">Reclamer mon profil</button>
             </form>
-        </div>
-
+            </div>
+            
         <!-- REGISTER MODE — same for /salon/rejoindre and /salon/claim -->
         <div id="registerMode" style="display:none;">
             <div class="steps" aria-hidden="true">
@@ -1314,9 +1329,9 @@
                         <button type="submit" class="btn" id="createSalonBtn">Créer mon salon</button>
                     </div>
                 </div>
-            </form>
+        </form>
         </div>
-
+        
         <div class="loading" id="loading">
             <div class="spinner"></div>
             <p style="margin-top: 10px; color: var(--sk-muted);">Inscription en cours…</p>
@@ -1326,7 +1341,7 @@
             Deja un compte ? <a href="/salonpanel/login">Se connecter</a>
         </p>
     </div>
-
+    
     <script>
         (function () {
             var urlParams = new URLSearchParams(window.location.search);
@@ -1422,15 +1437,15 @@
                 }
             }, 1200);
 
-            function trackPartneroSignup(salonPayload) {
-                var customerKey = String((salonPayload && (salonPayload.salonId || salonPayload._id)) || '');
-                var partnerKey = partneroPartnerKey || readStoredPartnerKey() || (getCookie('partnero_partner') || '').trim();
-                if (!customerKey) return;
+            function trackPartneroSignup(email, name) {
+                var mail = String(email || '').trim().toLowerCase();
+                if (!mail || mail.indexOf('@') < 0) return;
                 if (typeof po !== 'function') return;
+                var partnerKey = partneroPartnerKey || readStoredPartnerKey() || (getCookie('partnero_partner') || '').trim();
                 var data = {
-                    key: customerKey,
-                    name: String((salonPayload && salonPayload.name) || '').slice(0, 100),
-                    email: String((salonPayload && salonPayload.email) || '').toLowerCase()
+                    key: mail,
+                    email: mail,
+                    name: String(name || mail.split('@')[0] || '').slice(0, 100)
                 };
                 if (partnerKey) data.partner = { key: partnerKey };
                 try {
@@ -1475,7 +1490,7 @@
                         if (asFormData) {
                             opts.body = body;
                             // Let the browser set multipart boundary (do not set Content-Type)
-                        } else {
+        } else {
                             opts.headers['Content-Type'] = 'application/json';
                             opts.body = JSON.stringify(body);
                         }
@@ -1526,11 +1541,11 @@
                     hideError();
                     var password = document.getElementById('claimPassword').value;
                     var confirmPassword = document.getElementById('claimConfirmPassword').value;
-                    if (password !== confirmPassword) {
+            if (password !== confirmPassword) {
                         showError('Les mots de passe ne correspondent pas.');
-                        return;
-                    }
-                    if (password.length < 6) {
+                return;
+            }
+            if (password.length < 6) {
                         showError('Le mot de passe doit contenir au moins 6 caracteres.');
                         return;
                     }
@@ -1560,7 +1575,7 @@
                 });
                 return;
             }
-
+            
             // --- Marketing funnel then register ---
             var DRAFT_KEY = 'skedisy_salon_onboarding_draft';
             var DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -2216,6 +2231,7 @@
                         throw new Error((result.data && result.data.message) || 'Checkout indisponible');
                     }
                     trackEvent('salon_onboarding_checkout_started', { packId: packId });
+                    trackPartneroSignup(email);
                     window.location.href = result.data.data.checkoutUrl;
                 } catch (err) {
                     showError(err.message || 'Impossible de démarrer le paiement Stripe.');
@@ -2339,7 +2355,7 @@
                             var cur = platformList();
                             if (val === 'aucune') {
                                 cur = btn.classList.contains('selected') ? [] : ['aucune'];
-                            } else {
+                } else {
                                 cur = cur.filter(function (p) { return p !== 'aucune'; });
                                 var idx = cur.indexOf(val);
                                 if (idx >= 0) cur.splice(idx, 1);
@@ -2893,7 +2909,7 @@
                     if (result.data && result.data.status === true) {
                         var payload = (result.data.data) || {};
                         if (!payload.email) payload.email = email;
-                        trackPartneroSignup(payload);
+                        trackPartneroSignup(payload.email, payload.name);
                         try {
                             if (payload.planId && payload.planId !== 'free') {
                                 sessionStorage.setItem('skedisy_pending_plan', payload.planId);

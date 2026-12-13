@@ -968,7 +968,7 @@ exports.selfRegister = async (req, res) => {
     const name = String(req.body?.name || "").trim();
     const mobile = String(req.body?.mobile || "").trim();
     const city = String(req.body?.city || "").trim();
-    const email = String(req.body?.email || "").trim().toLowerCase();
+    let email = String(req.body?.email || "").trim().toLowerCase();
     const password = String(req.body?.password || "");
     const address = String(req.body?.address || "").trim();
     const about = String(req.body?.about || "").trim();
@@ -1019,6 +1019,9 @@ exports.selfRegister = async (req, res) => {
         });
       }
       req.__onboardingPaid = paid;
+      if (paid.email && paid.email.includes("@")) {
+        email = String(paid.email).trim().toLowerCase();
+      }
       if (!partneroPartnerKey && paid.partneroPartnerKey) {
         partneroPartnerKey = String(paid.partneroPartnerKey).trim().slice(0, 120);
       }
@@ -1215,7 +1218,9 @@ exports.selfRegister = async (req, res) => {
       salon.subscription.stripeCustomerId = paidMeta.customerId;
     }
 
-    const customerKey = String(salon._id);
+    const customerKey =
+      require("../../services/partnero.service").customerKeyFromEmail(email) ||
+      String(salon._id);
     salon.partnero = {
       partnerKey: partneroPartnerKey || "",
       customerKey,

@@ -234,6 +234,20 @@ function resolveSalonportalPath() {
 }
 const salonportalPath = resolveSalonportalPath();
 
+function sendPublicHtml(res, filePath, extraHeaders) {
+  const partnero = require("./services/partnero.service");
+  try {
+    const html = fs.readFileSync(filePath, "utf8");
+    if (extraHeaders) {
+      Object.keys(extraHeaders).forEach((k) => res.setHeader(k, extraHeaders[k]));
+    }
+    return res.type("html").send(partnero.injectTrackingSnippet(html));
+  } catch (err) {
+    console.warn("[Partnero] sendPublicHtml:", err.message);
+    return res.status(200).sendFile(path.resolve(filePath));
+  }
+}
+
 const indexRoute = require("./route/index");
 const bookingAdminEmailController = require("./controller/user/bookingAdminEmail.controller");
 
@@ -254,9 +268,7 @@ app.get("/docs/", (req, res) => {
   const docHtml = path.join(salonportalPath, "documentation.html");
   const filePath = fs.existsSync(docsIndex) ? docsIndex : docHtml;
   if (fs.existsSync(filePath)) {
-    // Docs are Disallow in robots.txt — reinforce if crawled via old links
-    res.setHeader("X-Robots-Tag", "noindex, nofollow");
-    res.status(200).sendFile(path.resolve(filePath));
+    sendPublicHtml(res, filePath, { "X-Robots-Tag": "noindex, nofollow" });
   } else {
     res.status(404).send(`<h1>404 - Documentation not found</h1><p><a href="/">Return to Skedisy</a></p>`);
   }
@@ -289,7 +301,7 @@ const serveSalonportalLegalPage = (indexRelPath, flatRelPath) => (req, res) => {
   if (!filePath) {
     return res.status(404).send(`<h1>404 - Page not found</h1><p><a href="/">Retour à Skedisy</a></p>`);
   }
-  res.status(200).sendFile(path.resolve(filePath));
+  sendPublicHtml(res, filePath);
 };
 
 const serveTermsPage = serveSalonportalLegalPage("terms/index.html", "terms.html");
@@ -314,7 +326,7 @@ app.get(["/mentions-legales", "/mentions-legales/"], serveLegalNoticePage);
 app.get("/documentation.html", (req, res) => {
   const filePath = path.join(salonportalPath, "documentation.html");
   if (fs.existsSync(filePath)) {
-    res.status(200).sendFile(path.resolve(filePath));
+    sendPublicHtml(res, filePath);
   } else {
     res.status(404).send(`<h1>404 - Documentation not found</h1><p><a href="/">Return to Skedisy</a></p>`);
   }
@@ -329,7 +341,7 @@ app.get("/blog/:slug", publicBlog.serveBlogArticlePage);
 function serveAideIndex(req, res) {
   const filePath = path.join(salonportalPath, "aide", "index.html");
   if (fs.existsSync(filePath)) {
-    return res.status(200).sendFile(path.resolve(filePath));
+    return sendPublicHtml(res, filePath);
   }
   return res
     .status(404)
@@ -339,7 +351,7 @@ app.get(["/aide", "/aide/", "/help", "/help/"], serveAideIndex);
 app.get(["/aide/clientes", "/aide/clientes.html"], (req, res) => {
   const filePath = path.join(salonportalPath, "aide", "clientes.html");
   if (fs.existsSync(filePath)) {
-    res.status(200).sendFile(path.resolve(filePath));
+    sendPublicHtml(res, filePath);
   } else {
     res.status(404).send(`<h1>404</h1><p><a href="/aide/">Centre d'aide</a></p>`);
   }
@@ -347,7 +359,7 @@ app.get(["/aide/clientes", "/aide/clientes.html"], (req, res) => {
 app.get(["/aide/salon", "/aide/salon.html"], (req, res) => {
   const filePath = path.join(salonportalPath, "aide", "salon.html");
   if (fs.existsSync(filePath)) {
-    res.status(200).sendFile(path.resolve(filePath));
+    sendPublicHtml(res, filePath);
   } else {
     res.status(404).send(`<h1>404</h1><p><a href="/aide/">Centre d'aide</a></p>`);
   }
@@ -355,7 +367,7 @@ app.get(["/aide/salon", "/aide/salon.html"], (req, res) => {
 app.get(["/aide/professionnel", "/aide/professionnel.html"], (req, res) => {
   const filePath = path.join(salonportalPath, "aide", "professionnel.html");
   if (fs.existsSync(filePath)) {
-    res.status(200).sendFile(path.resolve(filePath));
+    sendPublicHtml(res, filePath);
   } else {
     res.status(404).send(`<h1>404</h1><p><a href="/aide/">Centre d'aide</a></p>`);
   }
@@ -544,7 +556,7 @@ app.get("/api/public/search-suggestions", categoryController.getSearchSuggestion
 app.get("/recherche", function (req, res) {
   const searchPage = path.join(salonportalPath, "search-results.html");
   if (fs.existsSync(searchPage)) {
-    return res.status(200).sendFile(searchPage);
+    return sendPublicHtml(res, searchPage);
   }
   res.status(404).send("Search page not found");
 });
@@ -1114,7 +1126,7 @@ app.get("/admin/*", function (req, res, next) {
 app.use("/salonportal", express.static(salonportalPath));
 // Direct route for salonportal index.html (backward compatibility)
 app.get("/salonportal/*", function (req, res) {
-  res.status(200).sendFile(path.join(salonportalPath, "index.html"));
+  sendPublicHtml(res, path.join(salonportalPath, "index.html"));
 });
 
 // Runtime config for salon panel (API key + base URL) — must be before static /salonpanel
@@ -1227,11 +1239,45 @@ cp -r build/* ${salonPath}/</pre>
 
 
 
+app.use(function partneroPublicHtmlMiddleware(req, res, next) {
+  if (req.method !== "GET" && req.method !== "HEAD") return next();
+  const pathname = req.path || "/";
+  if (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/stripe/") ||
+    pathname.startsWith("/salonpanel") ||
+    pathname.startsWith("/SalonPanel") ||
+    pathname.startsWith("/blogadmin") ||
+    pathname.startsWith("/admin") ||
+    pathname === "/robots.txt" ||
+    pathname === "/sitemap.xml" ||
+    pathname.startsWith("/.well-known/")
+  ) {
+    return next();
+  }
+  const ext = path.extname(pathname);
+  if (ext && ext !== ".html") return next();
+  let rel = pathname === "/" ? "index.html" : pathname.replace(/^\//, "");
+  if (rel.endsWith("/")) rel += "index.html";
+  const candidates = rel.endsWith(".html")
+    ? [rel]
+    : [`${rel}.html`, path.join(rel, "index.html")];
+  const root = path.resolve(salonportalPath);
+  for (const c of candidates) {
+    const full = path.resolve(root, c);
+    if (!full.startsWith(root)) continue;
+    if (fs.existsSync(full) && /\.html$/i.test(full)) {
+      return sendPublicHtml(res, full);
+    }
+  }
+  return next();
+});
+
 // Serve static files for salonportal at root path (main page) - MUST BE LAST
 app.use("/", express.static(salonportalPath));
 // Direct route for salonportal as main page - MUST BE LAST
 app.get("/", function (req, res) {
-  res.status(200).sendFile(path.join(salonportalPath, "index.html"));
+  sendPublicHtml(res, path.join(salonportalPath, "index.html"));
 });
 
 // Final API-friendly 404 (avoid Express HTML "Cannot GET" for panel clients)
