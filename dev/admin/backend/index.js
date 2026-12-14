@@ -1307,6 +1307,13 @@ app.listen(port, () => {
       "[Partnero] ⚠ PARTNERO_API_KEY missing — clicks only unless Stripe Checkout client_reference_id is set"
     );
   }
+  if (String(process.env.STRIPE_SUBSCRIPTION_WEBHOOK_SECRET || "").trim()) {
+    console.log("[Stripe] ✓ STRIPE_SUBSCRIPTION_WEBHOOK_SECRET set (/stripe/subscription/webhook)");
+  } else {
+    console.warn(
+      "[Stripe] ⚠ STRIPE_SUBSCRIPTION_WEBHOOK_SECRET missing — Stripe test/live webhooks get HTTP 500"
+    );
+  }
   
   // Check SMS/Twilio configuration on startup
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER) {

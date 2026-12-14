@@ -98,8 +98,6 @@ class ProductStripeService {
       await Stripe.instance.initPaymentSheet(
         paymentSheetParameters: SetupPaymentSheetParameters(
           paymentIntentClientSecret: clientSecret,
-          stripeAccountId:
-              connectedAccountId.isEmpty ? null : connectedAccountId,
           appearance: PaymentSheetAppearance(
             colors: PaymentSheetAppearanceColors(
               primary: AppColors.primaryAppColor,

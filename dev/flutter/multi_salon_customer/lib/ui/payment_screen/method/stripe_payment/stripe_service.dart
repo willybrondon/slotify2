@@ -294,10 +294,6 @@ class StripeService {
         SetupPaymentSheetParameters setupPaymentSheetParameters =
             SetupPaymentSheetParameters(
           paymentIntentClientSecret: clientSecret,
-          stripeAccountId: (connectedAccountId != null &&
-                  connectedAccountId.isNotEmpty)
-              ? connectedAccountId
-              : null,
           appearance: PaymentSheetAppearance(
               colors: PaymentSheetAppearanceColors(
                   primary: AppColors.primaryAppColor)),

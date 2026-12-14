@@ -274,8 +274,9 @@ GEMINI_API_KEY=$GEMINI_API_KEY
 OLLAMA_HOST=$OLLAMA_HOST
 OLLAMA_MODEL=$OLLAMA_MODEL
 
-# Stripe Connect webhook (signing secret from Stripe Dashboard → Webhooks)
-STRIPE_CONNECT_WEBHOOK_SECRET=$STRIPE_CONNECT_WEBHOOK_SECRET
+# Stripe webhooks (Dashboard → Developers → Webhooks, matching mode test/live)
+STRIPE_CONNECT_WEBHOOK_SECRET="${STRIPE_CONNECT_WEBHOOK_SECRET}"
+STRIPE_SUBSCRIPTION_WEBHOOK_SECRET="${STRIPE_SUBSCRIPTION_WEBHOOK_SECRET}"
 
 # Partnero (Ambassadeurs) — VPS is always /home/admin from repo dev/admin
 PARTNERO_PROGRAM_ID=${PARTNERO_PROGRAM_ID:-NOZ0WL16}
@@ -295,6 +296,11 @@ if grep -q '^PARTNERO_API_KEY=.\+' .env; then
   echo "[Partnero] API key present in /home/admin/backend/.env"
 else
   echo "[Partnero] WARNING: PARTNERO_API_KEY empty — clicks only, no signups/commissions"
+fi
+if grep -q '^STRIPE_SUBSCRIPTION_WEBHOOK_SECRET=.\+' .env; then
+  echo "[Stripe] subscription webhook secret present"
+else
+  echo "[Stripe] WARNING: STRIPE_SUBSCRIPTION_WEBHOOK_SECRET empty — /stripe/subscription/webhook returns 500"
 fi
 # Avoid "Script already launched" — restart if present, else start
 if pm2 describe backend >/dev/null 2>&1; then
